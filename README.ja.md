@@ -1,6 +1,87 @@
-# Sync-Strata
+# Sync-Strata — 個人用フォーク（RX 7800 XT の1台専用）
 
 [English](README.md) | 日本語
+
+> **これは個人用のフォークです。汎用のリリースではありません。**
+>
+> ここにあるものは全て下記の1台のPC専用に最適化しています。他の環境での
+> 動作は保証せず、このフォークへの不具合報告や質問には対応しません。
+> 本家プロジェクトを使ってください:
+> **https://github.com/hiruhiru2005/sync-strata**
+>
+> 本家の README は、この節の下に全文そのまま残してあります。
+
+English: This is a personal fork tuned for the single PC below; for
+general use, see upstream
+[hiruhiru2005/sync-strata](https://github.com/hiruhiru2005/sync-strata).
+
+## 対象マシン（この1台のみ）
+
+| | |
+|---|---|
+| GPU | AMD Radeon RX 7800 XT (gfx1101, 16 GB) |
+| CPU | AMD Ryzen 7 9700X |
+| RAM | 32 GB DDR5 |
+| OS | Windows 11 |
+
+最適化は **`rx7800xt-opt`** ブランチにあります。`main` ブランチは
+本家の無改変ミラーです。
+
+## 本家との違い
+
+- **ランチャー: Windows HIP の partial-pin 上限** (`76a6dfc`)。この
+  マシンでは Windows + AMD HIP の固定（pinned）メモリ上限が約
+  14.5 GiB で、本家のランチャーは「予算 + 1」GiB を固定するため、
+  Sync-S は予算 16.25 GiB で `pinned-memory-exhausted` になり、
+  Sync-M は起動自体できませんでした。フォークでは partial pin を
+  可視 RAM の 43%（このマシンで約 13.4 GiB）に制限し、Sync-S /
+  Sync-M とも手動の環境設定なしで自動起動します。
+- **エンジンのサブモジュールを切り替え** (`303c856`):
+  [pengin0503/Strata](https://github.com/pengin0503/Strata) の
+  `sync-engine-gfx1101` ブランチへ（コミットは作者エンジンと同じ
+  `824dc0a7`。今後のエンジン作業の置き場です）。
+- **実測ベースラインを記録** (`eba8271`): `PROGRESS.md` /
+  `SUMMARY.md` に、このマシンでの Step 1〜5（キット確認、Sync-XS /
+  Sync-S / Sync-M のスモーク、Radeon 既定値の A/B）を全部残しました。
+- **Zen 5 ネイティブビルドを計測** (`d98a3e4`): `strata.exe` を
+  `STRATA_PORTABLE=OFF`（`-march=native`）でビルドすると、portable
+  ビルド比で 3 プロンプト総合 +6.4%（下記）でした。
+
+## 対象マシンでの実測（2026-12-03）
+
+ここでの指標はエンジンのウォームアップ速度と固定 3 プロンプト
+（日本語の説明 / 英語のコード / 日本語の数学、64K コンテキスト）で、
+下の公式表の **jbench とは別指標**です。直接は比較できません。
+
+| 構成 | 結果 |
+|---|---|
+| Sync-XS、配布キット v0.1.4、出荷時既定 | 一発起動。ウォームアップ 55.7〜59.6 tok/s、9086 slots、RAM 予算 12.75 GiB |
+| Sync-S、pin 上限あり（全量 RAM 常駐） | ウォームアップ 54.8 tok/s、SSD 待ち 0.065 ms、**SSD 溢れ 0%**（出荷構成は全量予算で起動失敗し、フォールバックでは 50.0 tok/s・SSD 残り 3.9 GiB・SSD 待ち 3.624 ms でした） |
+| Sync-M、64K / KV q4_0 / pin 13.5 GiB | **48 GB 推奨のモデルが 32 GB RAM で動作**: 予算 22.25 GiB、読み込み 32 秒、ウォームアップ 51.6 tok/s、SSD 待ち 0.066 ms、溢れ 0%。temperature 0 の単発: 日本語 40.5 tok/s、英語 38.3 tok/s |
+| Sync-M、3 プロンプト総合 | 51.7 tok/s（portable ビルド）→ **Zen 5 ネイティブで 55.0 tok/s（+6.4%）** |
+| Sync-M、R4 速度プリセット | ウォームアップ 60.5 tok/s（R7 基準比 +14.2%） |
+
+A/B で分かったこと:
+
+- 固定メモリの上限は実在し、パック依存です。Sync-M では pin
+  14.0 GiB でもう失敗し、13.5 GiB が実証済みの安全値です。
+- Windows Radeon の出荷時既定（`AMD_SERIALIZE_KERNEL=0`、
+  `STRATA_HIP_VMM=0`、`STRATA_QL_DMA_GPUFLAG=0`）は gfx1101 でも
+  正しく、試した代替値は全て起動失敗か応答失敗でした。
+- `STRATA_HIP_ARENA` は 3 プロンプト総合で `coherent`（既定）が
+  `register` に勝った（53.5 vs 51.4 tok/s）ため、既定は維持します。
+
+## 本家との比較について
+
+下のベンチマーク表は作者が RTX 3080 で測った jbench の値です
+（Sync-S R7 decode 127.5 tok/s、Sync-M R7 93.6 tok/s）。マシンも
+指標も違うため、**このフォークが本家より速いとはまだ主張しません**。
+現時点で変わったのは、出荷構成では起動できなかった Sync-S の
+全量起動と Sync-M が、32 GB / RX 7800 XT のマシンで動くように
+なったことです。同ーマシン・同一指標（jbench）での公式キットとの
+A/B は今後の課題です。
+
+---
 
 Sync-Strata は、Qwen3.8-Flash-Next（125B の MoE）を家庭の PC 1 台で動かすアプリです。
 エンジンは [Strata](https://github.com/Niko1221/Strata) のフォークで、モデルは本家の Gyro より速く動くように量子化し直した **Sync-XS・Sync-S・Sync-M** を使います。
