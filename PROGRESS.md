@@ -288,3 +288,7 @@ Results (one variable at a time):
   - `STRATA_NO_MMVQ_ROWS2=1` (`native_mmvq.cu` gfx12/sm_86 default): **44.26 tok/s** (-2.9%) -> not adopted.
   - `STRATA_EXP_MODE=8` (`iq_kernels.cu` gfx1151 default): **42.80 tok/s** (-6.1%) -> not adopted.
   - `ALL3_PORT` (all three combined): **44.88 tok/s** (-1.5%) -> not adopted.
+- **CUDA-defaulted multi-stream graph forks tested on Windows HIP (gfx1101, vs 9-switch baseline `45.58 tok/s`)**:
+  - `STRATA_SIDE_MIXER=1`: **37.73 tok/s** (-17.2%); `STRATA_SIDE_MIXER=2`: **37.15 tok/s** (-18.5%) -> not adopted.
+  - `STRATA_SH_STREAM=1`: **10.01 tok/s** (Windows HIP multi-stream fork stall, warmup 1.3 tok/s) -> not adopted.
+  - Conclusion: Windows AMD HIP (WDDM) strongly favors single-stream in-line graph execution (`SIDE_MIXER=0`, `SH_STREAM=0`).
