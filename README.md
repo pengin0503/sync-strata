@@ -1,6 +1,89 @@
-# Sync-Strata
+# Sync-Strata — personal fork, tuned for one RX 7800 XT machine
 
 English | [日本語](README.ja.md)
+
+> **This is a personal fork. It is not a general-purpose release.**
+>
+> Everything here is tuned for the single PC listed below. There is no
+> support for other hardware, and issues or pull requests about this fork
+> will not be answered — please use the upstream project instead:
+> **https://github.com/hiruhiru2005/sync-strata**
+>
+> The original README is preserved in full below this section.
+
+日本語: これは個人用のフォークです。下記の1台のPC専用に最適化しており、
+他の環境での動作は保証しません。不具合の報告や質問は本家
+[hiruhiru2005/sync-strata](https://github.com/hiruhiru2005/sync-strata) へお願いします。
+
+## The only target machine
+
+| | |
+|---|---|
+| GPU | AMD Radeon RX 7800 XT (gfx1101, 16 GB) |
+| CPU | AMD Ryzen 7 9700X |
+| RAM | 32 GB DDR5 |
+| OS | Windows 11 |
+
+The optimisations live on the **`rx7800xt-opt`** branch. The `main` branch
+is an unmodified mirror of upstream.
+
+## What is different from upstream
+
+- **Launcher: Windows HIP partial-pin cap** (`76a6dfc`). On this machine,
+  Windows + AMD HIP page-locked (pinned) memory tops out at about
+  14.5 GiB, while the upstream launcher pins `budget + 1` GiB — so
+  Sync-S at its full 16.25 GiB budget died with
+  `pinned-memory-exhausted`, and Sync-M could not start at all. The fork
+  caps the partial pin to 43% of visible RAM (about 13.4 GiB here), so
+  Sync-S and Sync-M now auto-start with no manual environment settings.
+- **Engine submodule repointed** (`303c856`) to
+  [pengin0503/Strata](https://github.com/pengin0503/Strata) branch
+  `sync-engine-gfx1101` (same commit `824dc0a7` as the author's engine;
+  the repoint is where future engine work lands).
+- **Measured baselines recorded** in `PROGRESS.md` / `SUMMARY.md`
+  (`eba8271`): the full Step 1–5 run (kit check, Sync-XS / Sync-S /
+  Sync-M smokes, Radeon-defaults A/B) on this machine.
+- **Zen 5 native engine build measured** (`d98a3e4`): building
+  `strata.exe` with `STRATA_PORTABLE=OFF` (`-march=native`) gave
+  +6.4% on the 3-prompt total versus the portable build (below).
+
+## Measured on the target machine (2026-12-03)
+
+Metrics here are the engine warmup rate and a fixed 3-prompt set
+(JP explain / EN code / JP math), 64K context — **not** the jbench
+metric used in the official table further down, so the two are not
+directly comparable.
+
+| Configuration | Result |
+|---|---|
+| Sync-XS, packaged kit v0.1.4, shipped defaults | Starts first try. Warmup 55.7–59.6 tok/s, 9086 slots, RAM budget 12.75 GiB |
+| Sync-S, pin capped (full RAM residency) | Warmup 54.8 tok/s, SSD wait 0.065 ms, **0% on SSD** (the shipped configuration failed at full budget; its fallback ran at 50.0 tok/s with 3.9 GiB left on SSD and 3.624 ms SSD wait) |
+| Sync-M, 64K / KV q4_0 / pin 13.5 GiB | **Runs on 32 GB RAM although 48 GB is recommended**: budget 22.25 GiB, load 32 s, warmup 51.6 tok/s, SSD wait 0.066 ms, 0% spill. Single prompts at temperature 0: JP 40.5 tok/s, EN 38.3 tok/s |
+| Sync-M, 3-prompt total | 51.7 tok/s (portable build) → **55.0 tok/s with the Zen 5 native build (+6.4%)** |
+| Sync-M, R4 speed preset | Warmup 60.5 tok/s (+14.2% vs the R7 baseline) |
+
+Findings from the A/B runs:
+
+- The pinned-memory ceiling is real and pack-dependent: pin 14.0 GiB
+  already fails on Sync-M; 13.5 GiB is the verified safe value.
+- The shipped Windows Radeon defaults (`AMD_SERIALIZE_KERNEL=0`,
+  `STRATA_HIP_VMM=0`, `STRATA_QL_DMA_GPUFLAG=0`) are correct on
+  gfx1101 — every alternative tested failed to start or to answer.
+- `STRATA_HIP_ARENA`: `coherent` (default) beat `register` on the
+  3-prompt total (53.5 vs 51.4 tok/s), so the default stays.
+
+## About the comparison with upstream
+
+The benchmark table further down is the author's, measured on an
+RTX 3080 with jbench (Sync-S R7 decode 127.5 tok/s, Sync-M R7
+93.6 tok/s). Different machine and different metric: **this fork does
+not yet claim to be faster than upstream.** What it changes today is
+that Sync-S at full budget and Sync-M at all now run on a 32 GB /
+RX 7800 XT machine, where the shipped configuration could not start
+them. A same-machine, same-metric (jbench) A/B against the official
+kit is still pending.
+
+---
 
 Sync-Strata runs Qwen3.8-Flash-Next (a 125B MoE model) on a single home PC.
 The engine is a fork of [Strata](https://github.com/Niko1221/Strata), and the models, **Sync-XS, Sync-S and Sync-M**, are re-quantized to run faster than upstream's Gyro.
