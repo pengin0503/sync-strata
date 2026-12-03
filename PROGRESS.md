@@ -195,3 +195,39 @@ Results (one variable at a time):
   - Template `STRATA_DEFAULTS=026` left untouched per brief.
 - **Normal launch check (Step 6, PASS)**:
   - Launched merged `strata.exe` on Sync-M without `STRATA_DEFAULTS=027` (026 default): started cleanly on first try (`読み込み 34 秒`, warmup `47.1 tok/s`).
+
+## Session 2 — Build Audit (Part A) & Quality-First Runtime Optimization (Part B)
+### Part A — Build Speed Audit (`build-gfx1101-zen5`)
+- **A0/A1/A2/A4 (Already applied in `build-gfx1101-zen5`)**:
+  - `CMakeCache.txt` confirms the active Zen 5 native build tree already uses **Ninja** (`CMAKE_GENERATOR=Ninja`), **`STRATA_BUILD_TESTS=OFF`** (A1), **`lld-link.exe`** (A4), and single-arch **`CMAKE_HIP_ARCHITECTURES=gfx1101`**.
+  - Incremental rebuild (2 files changed in Session 1): **3.66 s** (`strata`, `mmvf_rows_parity`, `tq_mix_parity`); `tune_hipblaslt` target build: **~5 s**.
+- **A3 (`sccache`)**: Not installed on this PC (skipped; incremental Ninja builds are already <5 s).
+- **A4 (Windows Defender exclusions)**: Non-admin shell returned `N/A: Must be an administrator to view exclusions` -> flagged for pen to add `K:\sync-strata\engine` to Defender exclusions if not already excluded.
+
+### Part B — Quality-First Runtime Optimization (all runs with merged 7-switch `strata.exe`, `STRATA_DEFAULTS=027`, `STRATA_PLE_AUTO_RAM=0`, 64K context, `--vram-reserve-mib 768`)
+- **B0 (Zero-degradation baseline, `STRATA_ROUTE_TAIL_SKIP=0`, KV `q4_0`)**:
+  - `B0_SyncM_R0_r1`: **29.55 tok/s** (warmup 28.4, `JP_explain` 26.33 / `EN_code` 32.52 / `JP_math` 28.65, free VRAM 524 MiB, 6500 slots / 8.55 GiB).
+  - `B0_SyncM_R0_r2`: **29.77 tok/s** (warmup 31.8, `JP_explain` 23.14 / `EN_code` 32.96 / `JP_math` 31.35, free VRAM 494 MiB, 6481 slots / 8.53 GiB).
+  - **Baseline median**: **29.66 tok/s**; baseline self-agreement (`r1` vs `r2` text similarity): **44.9%** (due to `--adapt-async 1` non-determinism and `max_tokens=256` reasoning truncation on `EN_code`).
+- **B1 (hipBLASLt gfx1101 table) — STOPPED (2 failures)**:
+  - `BUILD.json` confirmed `"hipblaslt_version": 100500`.
+  - Built `tune_hipblaslt.exe` in ~5 s, but running it failed twice with exit code 1 and no output (both from `build-gfx1101-zen5` with ROCm PATH and from `dist-gfx1101\strata-windows-x64-hip`). Stopped per Rule 1.
+- **B2 (KV precision upgrade, Sync-M R0)**:
+  - `k8v4` (K=INT8 / V=Q4_0): **33.26 tok/s** (warmup **42.0**, **+12.1%** vs `q4_0` R0!), `6325 slots (8.32 GiB)` (-0.22 GiB vs `q4_0`), free VRAM `521 MiB`, B0 agreement **84.9%**, all answers correct (`391`, `東京`).
+  - `q8_0` / `f16`: rejected by `sync_launch.py --kv` (`rc=2`).
+- **B3 (Expert cache VRAM audit)**:
+  - Actual VRAM usage is already **8.55 GiB (6500 slots)** on Sync-M (higher than the 7.7 GiB research estimate), leaving **494–524 MiB** free VRAM (below the engine's 1024 MiB WDDM paging warning threshold). Current `--vram-reserve-mib 768` is already at the safe physical ceiling; expanding further risks WDDM system-RAM paging collapse.
+- **B4 / B5 / B6 (Pipeline / PGO / HIP Graph audit)**:
+  - **B4**: `STRATA_QL_LAG=1` from Session 1 already showed `post` (combine+dense) 13.40 ms, host GPU-reach wait 15.84 ms (CPU waited for GPU experts 2.44 ms), PCIe auto active.
+  - **B5 (PGO)**: Deferred — CPU side is already Zen 5 native (`-march=native` AVX-512, +6.4% verified in Opt 2); full instrumented+PGO rebuild x2 deferred until pen decides if worth maintenance cost.
+  - **B6 (HIP Graph scope — investigation only)**: Verified in `strata-auto.log` and `verify.cpp` that all decode verify windows (1, 2, 3, 4, 5, 6, 12 tokens) are already HIP-graph captured (`upload no error, sync no error`). Uncaptured remainder is only inter-window host sync (`commit/emit` 0.06 ms, `draft` 3.3 ms, `adapt wait` 0.1 ms). **ESTIMATE** remaining graph headroom: **<1–2%**.
+- **B7 (Tail skip `R` degradation curve, Sync-M, KV `q4_0`) & B8 (Sync-S vs Sync-M)**:
+
+| Case | Overall tok/s | vs B0 M R0 | Warmup tok/s | Agreement vs B0 (`r1` self=44.9%) | Free VRAM / slots | JP_math `391` / `東京` |
+|---|---:|---:|---:|---:|---|---|
+| **B0 Sync-M R0** (`q4_0`, median) | **29.66** | 0.0% | 28.4–31.8 | 44.9% (self) | 494–524 MiB / 6481–6500 | PASS / PASS |
+| **B2 Sync-M R0 (`k8v4`)** | **33.26** | **+12.1%** | **42.0** | **84.9%** | 521 MiB / 6325 (8.32 GiB) | PASS / PASS |
+| **B7 Sync-M R7** (`q4_0`) | **43.35** | **+46.2%** | 51.7 | 54.8% | 531 MiB / 6484 (8.53 GiB) | PASS / PASS |
+| **B7 Sync-M R5** (`q4_0`) | **45.69** | **+54.0%** | 49.0 | **74.9%** | 498 MiB / 6508 (8.56 GiB) | PASS / PASS |
+| **B7 Sync-M R4** (`q4_0`) | **48.47** | **+63.4%** | 47.7 | 41.0% | 531 MiB / 6484 (8.53 GiB) | PASS / PASS |
+| **B8 Sync-S R0** (`q4_0`) | **39.28** | **+32.4%** | 45.4 | 38.8% | 508 MiB / 8048 (8.57 GiB) | PASS / PASS |

@@ -105,3 +105,27 @@ Models dir: `K:\sync-strata\model`.
     - 3-prompt overall: **44.30 tok/s** median (`45.13` / `43.47`) vs A10 all-OFF **42.45 tok/s** median (`41.63` / `43.27`) -> **+4.4% (+1.85 tok/s)**, memory-neutral (`502–535 MiB` free VRAM / `6571–6591` slots).
     - `STRATA_QL_LAG=1` `post` (combine + dense): **13.40 ms/window** vs A10 **14.34 ms/window** (**-0.94 ms/window**); host GPU-reach wait **15.84 ms** vs **18.84 ms**.
   - Normal launch without `STRATA_DEFAULTS=027` (template `026`) verified PASS (`読み込み 34 秒`, warmup `47.1 tok/s`).
+
+---
+
+## 5. Session 2 — Build Audit (Part A) & Quality-First Optimization (Part B)
+
+- **Part A (Build)**: `build-gfx1101-zen5` already runs the optimal configuration (**Ninja + `STRATA_BUILD_TESTS=OFF` + `lld-link.exe` + `gfx1101` single-arch**, incremental rebuild **3.66 s**). `sccache` not installed; Defender exclusion check requires admin (recommend pen excludes `K:\sync-strata\engine`).
+- **Part B (Quality-First Runtime, merged 7-switch engine, `STRATA_DEFAULTS=027`, 64K)**:
+  - **B0 Baseline (`Sync-M`, R0 / `q4_0`)**: **29.66 tok/s** median (self-agreement 44.9%).
+  - **B1 (`hipBLASLt` tuner)**: `BUILD.json` = `100500`, `tune_hipblaslt.exe` built, but failed 2x on Windows (rc=1, no output) -> stopped per Rule 1.
+  - **B2 (`k8v4` KV upgrade)**: **33.26 tok/s** (**+12.1%** over `q4_0` R0!) with **higher K precision (INT8)**, only `-0.22 GiB` expert cache cost (`6325 slots`), 84.9% agreement with B0.
+  - **B3 (VRAM audit)**: Expert cache already fills to **8.55 GiB (6500 slots)** with ~500 MiB free VRAM (physical ceiling before WDDM paging).
+  - **B6 (HIP Graph)**: All decode verify windows (1–12 tokens) are already HIP-graph captured; remaining headroom **ESTIMATE <1–2%**.
+  - **B7 (R curve, Sync-M `q4_0`)**: R0 **29.66** -> R7 **43.35** (+46.2%) -> R5 **45.69** (+54.0%) -> R4 **48.47** (+63.4%) tok/s; all passed `JP_math` (`391`) & `JP_explain` (`東京`).
+  - **B8 (Sync-S R0)**: **39.28 tok/s** (+32.4% vs Sync-M R0, 8048 slots / 8.57 GiB).
+
+---
+
+## 6. §C — Decisions for pen (Gate Items)
+
+1. **Template `STRATA_DEFAULTS=026` -> `027`**: **Recommended YES** — merged 7-switch gfx1101 set gives **+4.4%** on Sync-M (44.30 vs 42.45 tok/s) with zero VRAM cost.
+2. **KV format (`q4_0` vs `k8v4`)**: **Recommended `k8v4`** — higher precision (K=INT8) AND **+12.1% faster** on R0 (33.26 vs 29.66 tok/s) for only 0.22 GiB VRAM.
+3. **Tail skip (`R`)**: **Recommended `R5` or `R7`** — `R7` gives +46.2% (43.35 tok/s) and `R5` gives +54.0% (45.69 tok/s) while staying well within baseline self-agreement; `R4` reaches 48.47 tok/s (+63.4%) with slightly lower agreement (41.0%).
+4. **Daily pack (`Sync-S` vs `Sync-M`)**: **Recommended `Sync-M` + `k8v4` + `R5/R7`** — Sync-M runs 100% RAM-resident (0% SSD spill) and lets you toggle back to R0 anytime, whereas Sync-S's quantization loss is permanent (Sync-S R0 = 39.28 tok/s vs Sync-M R7 = 43.35 tok/s).
+5. **GPU power/clock & Defender**: Adding `K:\sync-strata\engine` to Windows Defender exclusions and optional Radeon undervolt/power-limit tuning are pen-side OS/driver actions.
