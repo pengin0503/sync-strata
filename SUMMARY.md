@@ -140,3 +140,28 @@ Models dir: `K:\sync-strata\model`.
 - **`gfx1101-hipblaslt-100500.txt` (Generated & committed)**: Repaired `tune_hipblaslt.exe` execution (ROCm DLL `PATH` + per-shape isolation around `N=1` crash) and generated 30/32 tuned shapes for RX 7800 XT (**3.67x–15.07x** vs hipBLAS).
 - **`STRATA_EXPDEC=1` (43.51 tok/s) & `STRATA_Q8_PACKED=1` (43.54 tok/s)**: Neutral on decode -> not added.
 - **Extended 10-knob sweep (QuantLab PCIe/CPU pool + `QFUSE`/`Q6_PACKED`)**: `BASE_8SW` reproduced at **45.20 tok/s** (`EN_code` **49.99 tok/s**); all 10 additional knobs (`PCIE_LAYER`, `ASYNC_COMMIT`, `PERSIST_READERS`, `QFUSE`, `Q6_PACKED`, `ONEPHASE`, `FUSED_QUANT`, `SPIN_2000/5000`) were neutral or slower (40.92–44.99 tok/s) -> none added. Current 8-switch + Zen 5 native + `k8v4` + `027` stack is the verified optimum for this PC.
+
+---
+
+## 8. Negative Results & Regressions Reference (RX 7800 XT / 9700X / Windows 11)
+
+All tested items that failed, stalled, or regressed vs the adopted optimum (**45.58 tok/s**, 9-switch `d1c309c7f` + `027` + `k8v4` + R7):
+
+| Category | Item | Result | Reason / Finding |
+|---|---|---|---|
+| **Hard Failure** | `STRATA_GDN_SPLIT=1` | HTTP 400 error | Incompatible with Sync-M's `--lookup-max-t 12` (windows > 8 require batched GDN commit). |
+| **Hard Failure** | `STRATA_WDDM_BUDGET=0` | **7.23 tok/s** (-84%) | Expanded slots to 7498 (9.86 GiB) but triggered WDDM system-RAM paging collapse. |
+| **Hard Failure** | `STRATA_SH_STREAM=1` (CUDA default) | **10.01 tok/s** (-78%) | Windows HIP multi-stream graph fork caused severe stall (warmup 1.3 tok/s). |
+| **Hard Failure** | `AMD_SERIALIZE_KERNEL=2`, `STRATA_HIP_VMM=1`, `STRATA_QL_DMA_GPUFLAG=1`, `PARTIAL_PIN_GIB=14.0` | Crash / HTTP 503 / `rc=5` | Violates Windows AMD HIP stability or 14.50 GiB OS pinned-memory ceiling. |
+| **CUDA/gfx12/1151 Ports** | `STRATA_SIDE_MIXER=1 / 2` (CUDA `sm_120` default) | **37.73 / 37.15 tok/s** (-17〜18%) | Multi-stream graph branches add driver sync overhead on Windows HIP. |
+| **CUDA/gfx12/1151 Ports** | `STRATA_GR_NORM_FAST=1` (gfx12 default) | **41.78 tok/s** (-8.3%) | Slower on gfx1101 than default split norm. |
+| **CUDA/gfx12/1151 Ports** | `STRATA_EXP_MODE=8` (gfx1151 default) | **42.80 tok/s** (-6.1%) | LDS-staged gate/up fusion slower on discrete gfx1101. |
+| **CUDA/gfx12/1151 Ports** | `STRATA_NO_MMVQ_ROWS2=1` (gfx12/sm_86 default) | **44.26 tok/s** (-2.9%) | Forcing 1-row-per-block across all shapes hurts `6144->2560`. |
+| **Kernel / Fusion Knobs** | `STRATA_QL_TQMIX_SMEM=1` | **40.54 tok/s** (-4.5% vs A10) | LDS occupancy loss outweighs global-read savings on gfx1101 wave32. |
+| **Kernel / Fusion Knobs** | `STRATA_FUSE_WAIT=1`, `STRATA_QFUSE_HC=1`, `STRATA_FUSE_CONVAB=1`, `STRATA_QFUSE=1`, `STRATA_Q6_PACKED=1` | **41.77–43.41 tok/s** (-5〜8%) | Neutral or slower on gfx1101. |
+| **Kernel / Fusion Knobs** | `STRATA_EXPDEC=1`, `STRATA_Q8_PACKED=1`, `STRATA_QL_PCIE_LAYER=1` | **43.51–44.99 tok/s** | Neutral on decode. |
+| **CPU / Compiler / PGO** | `strata_kernels_cpu` + `-march=native -mprefer-vector-width=512` | **43.14 tok/s** (-4.6%) | Over-vectorizes small loops; hand-written AVX-512 in `expert.cpp` is already optimal. |
+| **CPU / Compiler / PGO** | Host C++ PGO (`strata_kernels_cpu` + `strata_engine`, 84.9M counts) | **43.01 tok/s** (-4.9%) | CLI profile diverges from `--serve` 64K + async-adapt branch distribution. |
+| **CPU / Compiler / PGO** | `STRATA_HOST_CORE=last / sibling`, `STRATA_POOL_SPIN_US=2000 / 5000` | **41.84–42.99 tok/s** (-5〜7%) | Default `first` core + default spin is faster on 9700X. |
+| **Template / Spec Decode** | `PERSIST_READERS=0`, `ONEPHASE=0`, `ASYNC_COMMIT=0`, `DMA_BATCH=4`, `QL_FUSED_QUANT=1` | **40.92–44.27 tok/s** | Shipped template defaults are already optimal. |
+| **Template / Spec Decode** | `--spec-min-p 0.35 / 0.65`, `--mtp-max-t 6` | **41.93–42.13 tok/s** (-7〜8%) | Default `--spec-min-p 0.5 --mtp-max-t 4` is the sweet spot. |
