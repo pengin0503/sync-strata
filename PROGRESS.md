@@ -269,3 +269,6 @@ Results (one variable at a time):
 | `STRATA_QL_ASYNC_COMMIT=1` | 41.86 | -7.4% | 50.0 | 497 MiB / 6324 | Drop |
 | `STRATA_QL_POOL_ONEPHASE=1` | 41.57 | -8.0% | 56.2 | 499 MiB / 6323 | Drop |
 | `STRATA_QL_PERSIST_READERS=1` | 40.92 | -9.5% | 54.9 | 499 MiB / 6323 | Drop |
+- **CPU compiler flag experiment (`strata_kernels_cpu` + `-march=native -mtune=native -mprefer-vector-width=512`)**:
+  - Measured **43.68 / 42.60 tok/s** (median **43.14 tok/s**, **-4.6%** vs `BASE_8SW` 45.20–45.28 tok/s).
+  - Hand-written AVX-512 kernels in `expert.cpp` were already optimal; forcing `-mprefer-vector-width=512` across `strata_kernels_cpu` regressed performance -> **reverted** `CMakeLists.txt` and restored optimal `strata.exe`.
