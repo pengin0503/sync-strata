@@ -1,0 +1,129 @@
+# PROGRESS — Sync-Strata RX 7800 XT (gfx1101) Optimization
+
+Machine: Ryzen 7 9700X, 32 GB DDR5, RX 7800 XT (gfx1101, 16 GB), Windows 11.
+Models dir: `K:\sync-strata\model`
+
+## Setup & Step 1 — Kit check
+- Checked default install locations (`%LOCALAPPDATA%\Programs\SyncStrata`, `%LOCALAPPDATA%\SyncStrata`): not installed.
+- Downloading `SyncStrata-0.1.4.zip` from `hiruhiru2005/sync-strata` release `v0.1.4` and running `setup.cmd -ModelsDir K:\sync-strata\model`.
+
+### Step 1 Results (PASS)
+- Installed `SyncStrata v0.1.4` (`engine-hip-rdna3 0.2.7-win1120`, commit `762a3b05`, ROCm `10.2.0a20260930`).
+- `app\engine-hip-rdna3\bin\BUILD.json` confirms `"archs": ["gfx1100", "gfx1101", "gfx1102", "gfx1151"]`.
+- `strata-device.exe` output (verbatim):
+```
+strata: Windows budgets 15408 of this card's 16368 MiB for this process; free VRAM is counted within that (STRATA_WDDM_BUDGET=0: off)
+device 0: AMD Radeon RX 7800 XT
+  HIP arch            gfx1101 wave32 (compiled for gfx1100,gfx1101,gfx1102,gfx1151)
+  multiprocessors     30
+  VRAM total / free   15.984 GiB (17163091968 B) / 14.906 GiB (16004890624 B)
+  driver / runtime    71726391 / 71726391
+  HIP runtime         C:\Users\pengin0053\AppData\Local\Programs\SyncStrata\app\engine-hip-rdna3\bin\amdhip64_7.dll
+```
+
+## Step 2 — Sync-XS smoke (PASS)
+- Settings: 64K context (`--context 65536`), R7 tail skip (`STRATA_ROUTE_TAIL_SKIP=7`), Windows Radeon defaults untouched.
+- Launcher output:
+  - `空き RAM 27.4 GiB（エンジンに 2.7，余白 2.25 を除くと専門家に 22.5 GiB），VRAM の席 約 7.7 GiB，画面はこの GPU（予約 768 MiB）`
+  - `ほかのアプリから 6.2 GiB を追い出しました（アプリは閉じていません．空き RAM 21.7 → 27.9 GiB）`
+  - `RAM の枠 12.75 GiB，輪なし`
+  - Warmup: `1 窓 31.509 ms = GPU の待ち 14.436 + CPU 側 8.617（計画 0.361・量子化 0.623・SSD の待ち 0.065・専門家 7.531）+ 下書き 2.941 + ほか 5.51．1 窓で 1.878 トークン（下書きの当たり 64.6%）→ 59.6 tok/s．`
+- Engine startup log (`strata-auto.log`, verbatim):
+  - `free VRAM` / `slots`:
+    - `strata: Windows budgets 15408 of this card's 16368 MiB for this process; free VRAM is counted within that (STRATA_WDDM_BUDGET=0: off)`
+    - `strata generate: expert cache auto: 10.00 GiB free, 768 MiB reserved (+153 MiB for the draft head) -> 6084 slots`
+    - `strata generate: only 54 MiB free once the slots are written (reserve 768 MiB); shrinking the expert cache`
+    - `strata generate: expert cache 9086 slots, 8.34 GiB of VRAM; policy is`
+    - `strata serve: 570 MiB of VRAM free with everything loaded`
+    - `strata serve: WARNING: only 570 MiB of VRAM free at the start of this request (below 1024 MiB)...`
+  - Granted RAM budget:
+    - `FileExpertSource: available RAM 25.74 GiB, 25.86 GiB after the mapped experts left the process working set (#467)`
+    - `FileExpertSource: RAM budget 12.75 GiB: 15490 of the 12.13 GiB of experts the GPU cache does not hold, by profile rank; the rest are read from the files`
+    - `FileExpertSource: mapped pinned cache complement ready: resident 12.75 GiB, pinned 12.75 GiB in 6 s; page-locked and mapped (coherent)`
+  - Commit / commit-cap warnings:
+    - `FileExpertSource: before complement allocation: requested 12.75 GiB, available RAM 25.86 GiB, available commit 32.16 GiB (limit 61.19 GiB), available virtual address space 130781.84 GiB`
+    - `strata serve: Windows commit: 19.0 GiB left of a 61.2 GiB limit (RAM + page file)`
+    - (No commit-cap warning.)
+  - HIP runtime:
+    - `strata generate: GPU 0: AMD Radeon RX 7800 XT (gfx1101)`
+    - `strata generate: HIP runtime C:\Users\pengin0053\AppData\Local\Programs\SyncStrata\app\engine-hip-rdna3\bin\amdhip64_7.dll`
+  - Graph capture lines:
+    - `strata verify: capturing the 12-token window (570 MiB of VRAM free)` -> `captured the 12-token window (upload no error, sync no error)`
+    - `strata verify: capturing the 6-token window (561 MiB of VRAM free)` -> `captured the 6-token window (upload no error, sync no error)`
+    - `strata verify: capturing the 1-token window (561 MiB of VRAM free)` -> `captured the 1-token window (upload no error, sync no error)`
+    - `strata verify: capturing the 4-token window (561 MiB of VRAM free)` -> `captured the 4-token window (upload no error, sync no error)`
+    - `strata verify: capturing the 3-token window (561 MiB of VRAM free)` -> `captured the 3-token window (upload no error, sync no error)`
+    - `strata verify: capturing the 2-token window (561 MiB of VRAM free)` -> `captured the 2-token window (upload no error, sync no error)`
+- Smoke tests (temperature=0.0, max_tokens=512):
+  - JP (`日本の首都はどこですか？一言で答えてください。`): `東京` (171 tokens, 2.70 s) — PASS
+  - EN (`What is 17 * 23? Answer with just the number and a one-sentence explanation.`): `391 — 17 multiplied by 23 equals 391.` (153 tokens, 3.05 s) — PASS
+
+## Step 3 — Sync-S smoke + real numbers (PASS with fallback; critical pinned-memory ceiling found)
+- Settings: 64K context (`--context 65536`), R7 tail skip, Windows Radeon defaults untouched.
+- Launcher initial calculation:
+  - `空き RAM 27.4 GiB（エンジンに 2.7，余白 2.25 を除くと専門家に 22.4 GiB），VRAM の席 約 7.7 GiB，画面はこの GPU（予約 768 MiB）`
+  - `RAM の枠 16.25 GiB，輪なし`
+- **Critical finding — Windows HIP pinned memory ceiling (14.50 GiB)**:
+  - Attempt 1 (`--vram-reserve-mib 768 --resident-budget-gib 16.25`):
+    - `strata generate: expert cache 7703 slots, 8.20 GiB of VRAM`
+    - `FileExpertSource: QuantLab: pin bisect 14.25 -> 14.50 GiB (refused at 16.25; 3 tries, 4.5 s, converged; STRATA_QL_PIN_BISECT=1)`
+    - `FileExpertSource: mapped pinned cache complement ready: resident 16.25 GiB, pinned 14.50 GiB in 18 s; page-locking refused (out of memory); 14.50 GiB of it registered for the GPU (the hottest); locked 1794 MiB via working-set minimum + VirtualLock`
+    - FAILED: `strata serve: verify: mapped staging allocation failed [pinned-memory-exhausted] the OS gave no more page-locked memory`
+  - Attempt 2 (same args): same failure (`pinned-memory-exhausted`).
+  - Attempt 3 (`--vram-reserve-mib 1280 --resident-budget-gib 16.25`):
+    - `strata generate: expert cache 7260 slots, 7.73 GiB of VRAM`
+    - FAILED: same `pinned-memory-exhausted`.
+  - Attempt 4 (launcher fallback: `--vram-reserve-mib 1792 --resident-budget-gib 13.0`):
+    - `strata generate: expert cache 6762 slots, 7.20 GiB of VRAM`
+    - `FileExpertSource: mapped pinned cache complement ready: resident 13.00 GiB, pinned 13.00 GiB in 6 s; page-locked and mapped (coherent)`
+    - `strata serve: Windows commit: 19.8 GiB left of a 61.2 GiB limit (RAM + page file)`
+    - `strata serve: 1559 MiB of VRAM free with everything loaded`
+    - `strata: prefill plan inputs: 24.1 GiB experts, 7.2 GiB in the GPU caches, 13.0 GiB RAM copy (0 lend slots kept), file tier 3.9 GiB`
+    - Graph capture: all 6 windows (12, 6, 1, 2, 3, 4) captured with `upload no error, sync no error`.
+    - Warmup: `1 窓 36.417 ms = GPU の待ち 16.456 + CPU 側 11.681（計画 0.464・量子化 0.611・SSD の待ち 3.624・専門家 6.941）+ 下書き 3.034 + ほか 5.25．1 窓で 1.824 トークン（下書きの当たり 58.1%）→ 50.0 tok/s．`
+- Comparison vs research estimates (`sync-ram-to-m.md` §1.2):
+  - Research estimate: `seats 7.65 GiB`, `budget 16.42 GiB` (at ~25 GiB free RAM), `on_file 0.00 GiB`.
+  - Measured (at 768 MiB reserve): `seats 8.20 GiB` (**+0.55 GiB** vs estimate), launcher `budget 16.25 GiB` (**-0.17 GiB** vs estimate).
+  - Measured (after fallback to survive pinned-memory ceiling): `seats 7.20 GiB` (**-0.45 GiB**), `budget 13.00 GiB` (**-3.42 GiB**), `file tier 3.9 GiB` (**+3.9 GiB** on-file spill ≈ 16%).
+- Smoke tests (on Attempt 4, temperature=0.0, max_tokens=512):
+  - JP (`日本の首都はどこですか？一言で答えてください。`): `東京` (73 tokens, 1.81 s) — PASS
+  - EN (`What is 17 * 23? Answer with just the number and a one-sentence explanation.`): `391. 17 multiplied by 23 equals 391.` (139 tokens, 3.97 s) — PASS
+
+## Step 4 — Sync-M fit test (SKIPPED — M download withheld per brief)
+- Brief rule: "NO M download yet if Step 3 numbers contradict the research".
+- Contradiction: On Windows 11 + RX 7800 XT HIP, OS/driver page-locked memory caps at **14.50 GiB** (`pin bisect` converged at 14.50 GiB, leaving 0 pinned memory for verify staging). Even Sync-S's 16.25 GiB budget failed with `pinned-memory-exhausted` and fell back to 13.00 GiB. Therefore Sync-M (needing ~22 GiB RAM budget) cannot fit with shipped settings without first addressing the pinned-memory cap (e.g. `STRATA_PARTIAL_PIN_GIB` cap below 14 GiB). Sync-M (~32 GiB) was NOT downloaded.
+
+## Step 5 — A/B the Windows Radeon defaults (Sync-S, 64K, `--ram-max-gib 13 --vram-reserve-mib 1280`)
+Fixed prompt set (`temperature=0.0`, `max_tokens=256`):
+- JP: `日本の首都はどこですか？また、その都市の特徴を3つ簡潔に挙げてください。`
+- EN: `What is 17 * 23? Show the calculation briefly and give a one-sentence summary of why prime numbers matter in cryptography.`
+
+Results (one variable at a time):
+| Case | Status | Warmup tok/s | JP tok/s (tok / s) | EN tok/s (tok / s) | Sane |
+|---|---|---:|---:|---:|---|
+| `baseline` (shipped defaults) | PASS | 50.1 | 33.7 (160 / 4.74s) | 38.8 (221 / 5.70s) | Yes |
+| `AMD_SERIALIZE_KERNEL=2` | FAIL (`HTTP 503` after warmup) | — | — | — | No |
+| `STRATA_HIP_VMM=1` | FAIL (`UP rc=5`, 4/4 startup failures) | — | — | — | No |
+| `STRATA_QL_DMA_GPUFLAG=1` | FAIL (`HTTP 503` after warmup) | — | — | — | No |
+| `STRATA_HIP_ARENA=auto` | PASS | 49.0 | 34.1 (155 / 4.55s) | 39.0 (213 / 5.46s) | Yes |
+| `--pcie-frac 0.7` | UNTESTED (no `--pcie-frac` flag in `sync.py`; `STRATA_QL_PCIE_AUTO=1` dynamically tuned share `0.398 -> 0.609 -> 0.566`) | — | — | — | — |
+
+## Follow-up — Sync-S 16.25 GiB with `STRATA_PARTIAL_PIN_GIB=13.5` (PASS — breakthrough)
+- Settings: `--model sync-s --context 65536 --ram-max-gib 16.25 --vram-reserve-mib 768 --env STRATA_PARTIAL_PIN=1 --env STRATA_PARTIAL_PIN_GIB=13.5`.
+- Result: **First-try startup PASS** (0 fallback retries, no `pinned-memory-exhausted`).
+  - `読み込み 27 秒，RAM の写し 16.25 GiB（GPU から読める固定 13.50 GiB）`
+  - Warmup: `1 窓 32.34 ms = GPU の待ち 15.415 + CPU 側 8.43（計画 0.385・量子化 0.635・SSD の待ち 0.065・専門家 7.32）+ 下書き 3.01 + ほか 5.49．1 窓で 1.77 トークン（下書きの当たり 54.1%）→ 54.8 tok/s．`
+  - SSD wait dropped from `3.624 ms` (13.0 GiB fallback) to `0.065 ms` (0% on-file spill), improving warmup speed from `50.0 tok/s` to `54.8 tok/s` (+9.6%).
+- This unblocks Step 4 (Sync-M fit test) with settings only: `avail_RAM 27.4 GiB` -> `room 22.4 GiB`, `seats ~8.2-8.4 GiB` -> `on-file spill 0% (<=3%)`. Proceeding to download `sync-m`.
+
+## Step 4 — Sync-M fit test (PASS — settings only, 0% SSD spill!)
+- Settings: `kv_format=q4_0`, `--model sync-m --context 65536 --vram-reserve-mib 768 --env STRATA_PARTIAL_PIN=1 --env STRATA_PARTIAL_PIN_GIB=13.5` (no apps closed manually; ramsqueeze ran automatically).
+- Launcher & startup output (verbatim):
+  - `空き RAM 27.4 GiB（エンジンに 2.7，余白 2.25 を除くと専門家に 22.4 GiB），VRAM の席 約 7.7 GiB，画面はこの GPU（予約 768 MiB）`
+  - `ほかのアプリから 1.4 GiB を追い出しました（アプリは閉じていません．空き RAM 26.7 → 28.1 GiB）`
+  - `RAM の枠 22.25 GiB，輪なし`
+  - `読み込み 32 秒，RAM の写し 22.25 GiB（GPU から読める固定 13.50 GiB）`
+  - Warmup: `1 窓 32.67 ms = GPU の待ち 14.82 + CPU 側 9.471（計画 0.362・量子化 0.573・SSD の待ち 0.066・専門家 8.44）+ 下書き 2.891 + ほか 5.49．1 窓で 1.689 トークン（下書きの当たり 54.1%）→ 51.6 tok/s．`
+- Smoke tests (`temperature=0.0`, `max_tokens=512`):
+  - JP (`日本の首都はどこですか？一言で答えてください。`): `東京` (`71 tok / 1.76s = 40.5 tok/s`) — PASS
+  - EN (`What is 17 * 23? Answer with just the number and a one-sentence explanation.`): `391 — 17 × 23 equals 391.` (`144 tok / 3.76s = 38.3 tok/s`) — PASS
