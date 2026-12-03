@@ -251,3 +251,21 @@ Results (one variable at a time):
 
 - **Adopted into engine (`b86411410` on `sync-engine-gfx1101`)**:
   - Added `STRATA_EXPERT_V2=1` to `gfx1101` defaults (now **8 exact speed switches**), updated `arch_defaults_test.cpp` (`arch_defaults_test: OK`), and committed `tools/hip/gfx1101-hipblaslt-100500.txt`.
+
+## Session 2 Extended — Autonomous Sweep of Remaining QuantLab / Kernel / CPU Pool Knobs (Sync-M, 64K, `k8v4`, R7, 8-switch baseline)
+- Baseline `BASE_8SW` reproduced at **45.20 tok/s** (`EN_code` **49.99 tok/s**, matching earlier `45.28 tok/s`).
+- All 10 additional experimental knobs tested below were neutral or slower than `BASE_8SW` -> **none added** (confirming the current 8-switch + Zen 5 native + `k8v4` + `027` configuration is a strong optimum):
+
+| Case | Overall tok/s | vs `BASE_8SW` | Warmup tok/s | Free VRAM / slots | Verdict |
+|---|---:|---:|---:|---|---|
+| **BASE_8SW** (8 switches) | **45.20** | 0.0% | 52.4 | 529 MiB / 6299 | **KEEP (best)** |
+| `STRATA_QL_PCIE_LAYER=1` | 44.99 | -0.5% | 52.1 | 497 MiB / 6323 | Drop (neutral) |
+| `STRATA_QL_POOL_ONEPHASE=1 + FUSED_QUANT=1` | 44.27 | -2.1% | 53.7 | 531 MiB / 6296 | Drop |
+| `STRATA_QL_FUSED_QUANT=1` | 43.19 | -4.4% | 50.1 | 531 MiB / 6297 | Drop |
+| `STRATA_POOL_SPIN_US=2000` | 42.99 | -4.9% | 49.3 | 499 MiB / 6323 | Drop |
+| `STRATA_Q6_PACKED=1` | 42.59 | -5.8% | 55.3 | 531 MiB / 6297 | Drop |
+| `STRATA_QFUSE=1` | 42.58 | -5.8% | 52.3 | 531 MiB / 6297 | Drop |
+| `STRATA_POOL_SPIN_US=5000` | 42.30 | -6.4% | 52.8 | 534 MiB / 6297 | Drop |
+| `STRATA_QL_ASYNC_COMMIT=1` | 41.86 | -7.4% | 50.0 | 497 MiB / 6324 | Drop |
+| `STRATA_QL_POOL_ONEPHASE=1` | 41.57 | -8.0% | 56.2 | 499 MiB / 6323 | Drop |
+| `STRATA_QL_PERSIST_READERS=1` | 40.92 | -9.5% | 54.9 | 499 MiB / 6323 | Drop |
