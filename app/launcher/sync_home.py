@@ -143,8 +143,8 @@ SCHEMA = {
     # 11/16: 専門家の並びをこの PC の会話で学習して保存する．測り（Sync-S R4 の dsh の会話）で学習した並びは本家の並びより速くならなかった
     # （93.7 対 96.1 tok/s）ので既定は off（本人の決まり: decode を遅くしない．速くならない物は既定で入れない）
     # 11/20 0.1.3（本人の決定）: 拒否を減らす（無検閲・試験的）．本家 Strata の Experimental speed projection と同じ制御ベクトル
-    # （refusal-direction projection．層 4〜44 で h -= (h·v) v）を起動時に読み込む．既定は off．on のときだけ decode が少し遅くなる
-    "refusal_reduction": ("拒否を減らす（無検閲・試験的）on か off（既定）．書かせた内容は使う人の責任", _choice("on", "off"), "off"),
+    # （refusal-direction projection．層 4〜44 で h -= (h·v) v）を起動時に読み込む．既定は on（このフォーク）。off にするときだけ decode が少し速くなる
+    "refusal_reduction": ("拒否を減らす（無検閲・試験的）on か off（このフォークでは on が既定）．書かせた内容は使う人の責任", _choice("on", "off"), "on"),
     "expert_learning":  ("専門家の並びをこの PC の会話で学習して保存する on か off（既定）", _choice("on", "off"), "off"),
     "context":          ("文脈の長さ（トークン．auto: 262144）", _num(4096, 1048576, True), 262144),
     "api_port":         ("エンジン（API）の待ち受けの番号", _num(1, 65535, True), 8080),
