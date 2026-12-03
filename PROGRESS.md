@@ -231,3 +231,23 @@ Results (one variable at a time):
 | **B7 Sync-M R5** (`q4_0`) | **45.69** | **+54.0%** | 49.0 | **74.9%** | 498 MiB / 6508 (8.56 GiB) | PASS / PASS |
 | **B7 Sync-M R4** (`q4_0`) | **48.47** | **+63.4%** | 47.7 | 41.0% | 531 MiB / 6484 (8.53 GiB) | PASS / PASS |
 | **B8 Sync-S R0** (`q4_0`) | **39.28** | **+32.4%** | 45.4 | 38.8% | 508 MiB / 8048 (8.57 GiB) | PASS / PASS |
+
+## Session 2 Follow-up — RX 7800 XT Specialized Optimization (`027` + `k8v4` + `EXPERT_V2` + `hipBLASLt` table)
+- **Template update**: Switched `app/launcher/engine-template.json` from `STRATA_DEFAULTS=026` to **`027`** (`k8v4` already default) and synced to `%LOCALAPPDATA%\Programs\SyncStrata\app\launcher\engine-template.json`.
+- **Repaired `tune_hipblaslt.exe` (B1 recovery)**:
+  - Root cause of earlier `rc=1`: missing `libhipblaslt.dll` / `amdhip64_7.dll` on `PATH` (`0xC0000135`), plus `N=1` shapes causing an access violation (`0xC0000005`) in hipBLASLt.
+  - Running each of the 32 shapes individually with ROCm DLLs on `PATH` succeeded on **30/32 shapes** with **3.67x–15.07x speedup vs hipBLAS** (e.g. `bf16 N=4 K=10240 T=8192`: `15.07x`, `bf16 N=2560 K=2560 T=4096`: `7.08x`, `f16 N=2560 K=6144 T=8192`: `8.51x`).
+  - Saved `tools/hip/gfx1101-hipblaslt-100500.txt` (and copied to `dist-gfx1101\strata-windows-x64-hip\tuning\`).
+- **RX 7800 XT Specialized A/B (Sync-M, 64K, `k8v4`, `STRATA_DEFAULTS=027`, R7)**:
+
+| Case | JP_explain tok/s | EN_code tok/s | JP_math tok/s | Overall tok/s | Warmup tok/s | Free VRAM / slots | Verdict |
+|---|---:|---:|---:|---:|---:|---|---|
+| **NEW_BASE_R7** (`k8v4`, 7 switches) | 39.51 | 46.63 | 45.59 | **43.67** | 52.1 | 531 MiB / 6297 (8.29 GiB) | Baseline |
+| **NEW_BASE_R5** (`k8v4`, R5) | 38.46 | 43.78 | 46.52 | 42.61 | **54.8** | 531 MiB / 6297 (8.29 GiB) | Reference |
+| **HIPBLASLT_R7** (`gfx1101-hipblaslt-100500.txt`) | 33.74 | 48.91 | 42.61 | 42.47 | 53.7 | 499 MiB / 6323 (8.32 GiB) | Prefill table committed (decode neutral) |
+| **EXPDEC_R7** (`STRATA_EXPDEC=1`) | 42.07 | 47.27 | 40.14 | 43.51 | 53.2 | 531 MiB / 6296 (8.29 GiB) | Neutral (not added) |
+| **EXPERT_V2_R7** (`STRATA_EXPERT_V2=1`) | **43.03** | **49.51** | 42.45 | **45.28** | 50.1 | 531 MiB / 6297 (8.29 GiB) | **ADOPTED (+3.7%, 0 VRAM cost)** |
+| **Q8_PACKED_R7** (`STRATA_Q8_PACKED=1`) | 38.63 | 49.04 | 41.59 | 43.54 | 46.3 | 531 MiB / 6297 (8.29 GiB) | Neutral (not added) |
+
+- **Adopted into engine (`b86411410` on `sync-engine-gfx1101`)**:
+  - Added `STRATA_EXPERT_V2=1` to `gfx1101` defaults (now **8 exact speed switches**), updated `arch_defaults_test.cpp` (`arch_defaults_test: OK`), and committed `tools/hip/gfx1101-hipblaslt-100500.txt`.

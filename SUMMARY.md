@@ -129,3 +129,12 @@ Models dir: `K:\sync-strata\model`.
 3. **Tail skip (`R`)**: **Recommended `R5` or `R7`** — `R7` gives +46.2% (43.35 tok/s) and `R5` gives +54.0% (45.69 tok/s) while staying well within baseline self-agreement; `R4` reaches 48.47 tok/s (+63.4%) with slightly lower agreement (41.0%).
 4. **Daily pack (`Sync-S` vs `Sync-M`)**: **Recommended `Sync-M` + `k8v4` + `R5/R7`** — Sync-M runs 100% RAM-resident (0% SSD spill) and lets you toggle back to R0 anytime, whereas Sync-S's quantization loss is permanent (Sync-S R0 = 39.28 tok/s vs Sync-M R7 = 43.35 tok/s).
 5. **GPU power/clock & Defender**: Adding `K:\sync-strata\engine` to Windows Defender exclusions and optional Radeon undervolt/power-limit tuning are pen-side OS/driver actions.
+
+---
+
+## 7. RX 7800 XT Specialized Follow-up (Applied)
+
+- **Template (`app/launcher/engine-template.json`)**: Enabled `STRATA_DEFAULTS=027` (`k8v4` already default) so all `gfx1101` defaults activate on normal launch.
+- **`STRATA_EXPERT_V2=1` (Adopted into `gfx1101` defaults, engine `b86411410`)**: Improved Sync-M (`k8v4`, R7) from **43.67 tok/s** to **45.28 tok/s** (**+3.7%**, `EN_code` **49.51 tok/s**) with **zero VRAM cost** (`531 MiB / 6297 slots`). `gfx1101` now defaults to **8 exact speed switches** (`arch_defaults_test: OK`).
+- **`gfx1101-hipblaslt-100500.txt` (Generated & committed)**: Repaired `tune_hipblaslt.exe` execution (ROCm DLL `PATH` + per-shape isolation around `N=1` crash) and generated 30/32 tuned shapes for RX 7800 XT (**3.67x–15.07x** vs hipBLAS).
+- **`STRATA_EXPDEC=1` (43.51 tok/s) & `STRATA_Q8_PACKED=1` (43.54 tok/s)**: Neutral on decode -> not added.
