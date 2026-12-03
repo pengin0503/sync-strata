@@ -283,3 +283,8 @@ Results (one variable at a time):
 - **Redundant-read fusion A/B (`verify.cpp` gfx12-defaulted fusions on gfx1101)**:
   - **`STRATA_FUSE_HITS=1`** (folds `moe_hit_add` into `combine`, eliminating redundant MoE output read/write): **45.58 tok/s** (`JP_explain` 44.67 / `EN_code` 47.43 / `JP_math` 44.31, zero VRAM cost) -> **ADOPTED** into `gfx1101` defaults (now **9 exact switches**, `d1c309c7f`, `arch_defaults_test: OK`).
   - `STRATA_QFUSE_HC=1` (**42.89**), `STRATA_FUSE_WAIT=1` (**41.77**), `STRATA_FUSE_CONVAB=1` (**43.41**), `ALL3` (**42.67**) -> slower on gfx1101, not adopted.
+- **gfx12 / gfx1151-gated kernels ported/tested on gfx1101 (vs 9-switch baseline `45.58 tok/s`)**:
+  - `STRATA_GR_NORM_FAST=1` (`fused_gr.cu` gfx12 default): **41.78 tok/s** (-8.3%) -> not adopted.
+  - `STRATA_NO_MMVQ_ROWS2=1` (`native_mmvq.cu` gfx12/sm_86 default): **44.26 tok/s** (-2.9%) -> not adopted.
+  - `STRATA_EXP_MODE=8` (`iq_kernels.cu` gfx1151 default): **42.80 tok/s** (-6.1%) -> not adopted.
+  - `ALL3_PORT` (all three combined): **44.88 tok/s** (-1.5%) -> not adopted.
