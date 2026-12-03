@@ -17,7 +17,7 @@
 
 ## Step 1 — アプリ側を最新化
 
-- `git fetch origin` → `git switch rx7800xt-opt` → `git pull`（先端は `21020709` 以降のはず）
+- `git fetch origin` → `git switch rx7800xt-opt` → `git pull`（先端は `daf105d4` 以降のはず）
 - `git submodule update --init --recursive`
 - `refusal_reduction`: フォークの既定は on に変更済み（`cea402da`）。ただし設定ファイルに `off` が既に保存されているとそちらが勝つ。その場合は一度だけ `sync.cmd settings set refusal_reduction on` を実行する
 
@@ -30,7 +30,7 @@
 ビルド時間の注意（差分は `arch_defaults.cpp` とテストの 2 ファイルだけなので、本来は差分ビルドで数分の規模）:
 
 - **再構成（cmake の再実行）や設定変更をしない**。前回のネイティブビルドと同じツリー・同じフラグのまま使う。設定が変わるとほぼ全量ビルドに戻る
-- **ターゲットを絞る**: 全体（all）ではなく、必要なものだけビルドする（エンジン本体 + `arch_defaults_test` + `mmvf_rows_parity` + `qsa_slots_parity`）。並列は全コア使う（`--parallel`）
+- **ターゲットを絞る**: 全体（all）ではなく、必要なものだけビルドする（エンジン本体 + `arch_defaults_test` + `mmvf_rows_parity` + `tq_mix_parity`）。並列は全コア使う（`--parallel`）
 - ブランチの往復を繰り返さない（ヘッダーに触れるたび再ビルドが広がる）。このセッションでは PR ブランチに切り替えたらそのまま通す
 - もし全量ビルドが必要な状態になっていたら、その旨と所要時間を `PROGRESS.md` に記録してから進める（黙って待ち続けない）
 
