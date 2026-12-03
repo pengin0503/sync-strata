@@ -153,3 +153,45 @@ Results (one variable at a time):
   - **Portable baseline** (`STRATA_PORTABLE=ON`, AVX2): Sync-M (64K, `q4_0`, R7) warmup **54.6 tok/s**, 3-prompt overall **51.7 tok/s** (`JP_explain` 56.3, `EN_code` 49.5, `JP_math` 47.4).
   - **Zen 5 native** (`STRATA_PORTABLE=OFF`, `-march=native` / AVX-512): Sync-M (64K, `q4_0`, R7) warmup **54.9 tok/s**, 3-prompt overall **55.0 tok/s** (**+3.3 tok/s, +6.4%**; `JP_explain` 55.9, `EN_code` 58.6, `JP_math` 48.4).
 - Also verified `STRATA_HIP_ARENA` 3-prompt A/B on Sync-M: `coherent` **53.5 tok/s** vs `register` **51.4 tok/s** -> kept `coherent` as default.
+
+## Session 1 — Engine PR #1 (`sync-opt/mmvf-rows-gfx1101`, 9 -> 7 switches) Verification & A/B
+- **Build (Zen 5 native, `build-gfx1101-zen5`, incremental, no CMake reconfigure)**:
+  - Checked out `sync-opt/mmvf-rows-gfx1101` (`5ca50d945`, 9-switch gfx1101 defaults).
+  - Incremental build of `strata`, `mmvf_rows_parity`, `tq_mix_parity` completed in **3.66 s** (2 files changed: `src/core/arch_defaults.cpp`, `src/core/arch_defaults_test.cpp`).
+- **Parity / Unit Tests (PASS)**:
+  - `ctest -R mmvf_rows_parity`: PASS (`432 cases, 1660200 values, 0 mismatches`, verified with both `STRATA_MMVF_ROWS=1` and `STRATA_MMVF_ROWS=1 STRATA_TSUM=1`).
+  - `tq_mix_parity --r1q2 --bih3 --kmix`: PASS (`0 failures`).
+  - `arch_defaults_test`: `arch_defaults_test: OK` (initially 9 switches, then updated to 7 switches after PC A/B).
+  - Startup log with `STRATA_DEFAULTS=027`: confirmed `strata: gfx1101 (RDNA3): 9 exact speed switches on by default ...` (and `7 exact speed switches on by default` after dropping the 2 failing/regressing switches).
+- **Sync-M A/B (`--model sync-m --context 65536 --kv q4_0 --preset quality --vram-reserve-mib 768`, `--env STRATA_DEFAULTS=027 --env STRATA_PLE_AUTO_RAM=0`, fixed 3 prompts SHA-256 `1c3d0b75bb8b13bc6656fa802169fd388a39ed89af6c6b00bdfc562d2259af1d`, `temperature=0`, `max_tokens=256`)**:
+  - **Critical finding 1 — `STRATA_GDN_SPLIT=1` hard failure**: A0 (all 9 switches ON) failed with HTTP 400: `verify commit: windows past 8 tokens (--lookup-max-t) need the batched GDN commit (unset STRATA_COMMIT_BATCH=0, STRATA_GDN_SPLIT, STRATA_GDN_COMMIT_SPLIT=0)`. Incompatible with Sync-M's standard `--lookup-max-t 12`.
+  - **Critical finding 2 — `STRATA_QL_TQMIX_SMEM=1` speed regression**: Single-switch isolation showed `40.54 tok/s` vs A10 median `42.45 tok/s` (**-4.5%**), dragging down the 8-switch (`GDN_SPLIT=0`: `39.04 tok/s`) and 7-switch (`GDN_SPLIT=0, HEAD_MIX_MULTI=0`: `39.98 tok/s`) runs.
+  - **Note on determinism under R7 + `--adapt-async 1`**: Even identical A10 (all-OFF) runs produced different output hashes (`5dc9ba98f2694d87` vs `1eed3abba132eaf7`) due to asynchronous adaptive tiering + R7 tail skip.
+
+| Arm | JP_explain tok/s (tok) | EN_code tok/s (tok) | JP_math tok/s (tok) | 3-prompt overall | free VRAM / slots | Verdict |
+|---|---:|---:|---:|---:|---|---|
+| **A0** (all 9 ON) | — | — | — | **FAIL (HTTP 400)** | 536 MiB / 6569 | **FAIL** (`GDN_SPLIT` incompatible with `--lookup-max-t 12`) |
+| **A10** (all OFF, run 1) | 39.89 (186) | 44.26 (240) | 39.84 (136) | **41.63 tok/s** | 535 MiB / 6569 | Baseline |
+| **A10** (all OFF, run 2) | 42.93 (256) | 44.44 (256) | 41.95 (149) | **43.27 tok/s** | 535 MiB / 6569 | Baseline (median **42.45 tok/s**) |
+| **A7** (`GDN_SPLIT=0`, 8 ON) | 32.56 (106) | 42.15 (243) | 39.83 (161) | 39.04 tok/s | 537 MiB / 6567 | Slower (`TQMIX_SMEM` drag) |
+| **A7+A9** (`GDN_SPLIT=0, HEAD_MIX=0`, 7 ON) | 39.60 (239) | 41.62 (256) | 37.88 (140) | 39.98 tok/s | 537 MiB / 6567 | Slower (`TQMIX_SMEM` drag) |
+| **S1** (`MMVF_ROWS=1` only) | 41.66 (231) | 45.20 (256) | 40.51 (134) | 42.78 tok/s | 537 MiB / 6567 | KEEP (+0.8%) |
+| **S2** (`ATTN_LANECELL=1` only) | 43.75 (256) | 47.01 (256) | 39.57 (126) | **44.06 tok/s** | 535 MiB / 6569 | KEEP (+3.8%) |
+| **S3** (`ATTN_MERGE_V2=1` only) | 38.81 (183) | 48.01 (256) | 40.56 (141) | 42.89 tok/s | 503 MiB / 6590 | KEEP (+1.0%) |
+| **S4** (`QL_TQMIX_SMEM=1` only) | 38.58 (228) | 44.06 (256) | 38.05 (134) | **40.54 tok/s** | 503 MiB / 6590 | **DROP (-4.5%)** |
+| **S5** (`TSUM=1` only) | 39.47 (172) | 44.24 (231) | 43.46 (164) | 42.46 tok/s | 503 MiB / 6590 | KEEP (neutral) |
+| **S6** (`LFUSE=1` only) | 43.80 (256) | 43.92 (256) | 45.16 (171) | **44.18 tok/s** | 503 MiB / 6590 | KEEP (+4.1%) |
+| **S8** (`PLE_BATCH=1` only) | 38.63 (176) | 45.29 (256) | 40.26 (135) | 41.81 tok/s | 504 MiB / 6592 | KEEP (within noise) |
+| **S9** (`HEAD_MIX_MULTI=1` only) | 41.69 (249) | 44.29 (242) | 40.15 (134) | 42.30 tok/s | 504 MiB / 6592 | KEEP (neutral) |
+| **BEST7** (7 switches, run 1) | 45.23 (253) | **48.26 (245)** | 40.20 (134) | **45.13 tok/s** | 502 MiB / 6591 | **PASS** |
+| **BEST7** (7 switches, run 2) | 40.95 (191) | 45.93 (256) | 42.93 (160) | **43.47 tok/s** | 535 MiB / 6571 | **PASS (median 44.30 tok/s, +4.4% vs A10)** |
+
+- **Profile (`STRATA_VERIFY_PROFILE=1 STRATA_QL_LAG=1`)**:
+  - `BEST7`: overall **41.06 tok/s**, `post` (combine + dense) **12.67 / 13.19 / 14.33 ms** (avg **13.40 ms**), host GPU-reach wait avg **15.84 ms** (CPU waited for GPU experts **2.44 ms**).
+  - `A10`: overall **33.53 tok/s**, `post` (combine + dense) **13.71 / 14.27 / 15.04 ms** (avg **14.34 ms**), host GPU-reach wait avg **18.84 ms** (CPU waited for GPU experts **4.49 ms**).
+- **Spec change & Merge (Step 5)**:
+  - Dropped `STRATA_GDN_SPLIT` and `STRATA_QL_TQMIX_SMEM` from `gfx1101` defaults in `src/core/arch_defaults.cpp` and updated `src/core/arch_defaults_test.cpp` (OLD: 9 switches; NEW: 7 switches + explicit negative check for the 2 dropped switches; `arch_defaults_test: OK`).
+  - Committed `e5b527c7c` on `sync-opt/mmvf-rows-gfx1101`, merged into `sync-engine-gfx1101` (`05d171c4d`), and pushed.
+  - Template `STRATA_DEFAULTS=026` left untouched per brief.
+- **Normal launch check (Step 6, PASS)**:
+  - Launched merged `strata.exe` on Sync-M without `STRATA_DEFAULTS=027` (026 default): started cleanly on first try (`読み込み 34 秒`, warmup `47.1 tok/s`).

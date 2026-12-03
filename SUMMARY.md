@@ -96,3 +96,12 @@ Models dir: `K:\sync-strata\model`.
   - Portable baseline (`STRATA_PORTABLE=ON`): Sync-M 3-prompt overall **51.7 tok/s** (warmup 54.6 tok/s).
   - Zen 5 native (`STRATA_PORTABLE=OFF`): Sync-M 3-prompt overall **55.0 tok/s** (**+6.4%**, warmup 54.9 tok/s, `EN_code` 49.5 -> 58.6 tok/s).
 - **`STRATA_HIP_ARENA` 3-prompt A/B (Sync-M)**: `coherent` **53.5 tok/s** vs `register` **51.4 tok/s** -> `coherent` remains the optimal default.
+- **Engine PR #1 (`gfx1101` exact speed switches, merged as `05d171c4d`)**:
+  - Parity & unit tests PASS (`mmvf_rows_parity` 0 mismatches, `tq_mix_parity --r1q2 --bih3 --kmix` 0 failures, `arch_defaults_test: OK`).
+  - **Dropped 2 of 9 switches** based on Sync-M (64K, `q4_0`, R7) PC A/B:
+    - `STRATA_GDN_SPLIT`: HTTP 400 hard failure with Sync-M's `--lookup-max-t 12` (windows > 8 tokens require batched GDN commit).
+    - `STRATA_QL_TQMIX_SMEM`: **-4.5%** speed regression (`40.54 tok/s` vs A10 median `42.45 tok/s`).
+  - **Adopted 7 switches** (`MMVF_ROWS`, `ATTN_LANECELL`, `ATTN_MERGE_V2`, `TSUM`, `LFUSE`, `PLE_BATCH`, `HEAD_MIX_MULTI`):
+    - 3-prompt overall: **44.30 tok/s** median (`45.13` / `43.47`) vs A10 all-OFF **42.45 tok/s** median (`41.63` / `43.27`) -> **+4.4% (+1.85 tok/s)**, memory-neutral (`502–535 MiB` free VRAM / `6571–6591` slots).
+    - `STRATA_QL_LAG=1` `post` (combine + dense): **13.40 ms/window** vs A10 **14.34 ms/window** (**-0.94 ms/window**); host GPU-reach wait **15.84 ms** vs **18.84 ms**.
+  - Normal launch without `STRATA_DEFAULTS=027` (template `026`) verified PASS (`読み込み 34 秒`, warmup `47.1 tok/s`).
