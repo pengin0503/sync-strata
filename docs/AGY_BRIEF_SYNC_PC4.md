@@ -139,6 +139,66 @@ Already tested and dead (do not retest): FUSE_WAIT, QFUSE_HC, GR_NORM_FAST,
 EXP_MODE=8, NO_MMVQ_ROWS2, SIDE_MIXER, SH_STREAM, QFUSE, Q6_PACKED,
 QL_TQMIX_SMEM (the OLD staged variant — Step 2 above tests the NEW one).
 
+## Part C — cheap env arms from the 2026-12-04 next-optimisation survey
+
+Added 2026-12-04 (survey: `docs/research/` next-optimisation survey,
+candidates #1–#4 and #11–#14). Same protocol as Part B: single-switch
+arms on Sync-M, one variable at a time, ≥3 interleaved pairs; prompt-side
+items are measured on prompt tok/s. Record wins AND losses (losses go to
+the §8 negative-results table). None of these is adopted on a speed-only
+result — each item's gate below must pass.
+
+- **C1 `STRATA_QL_PA_WMMA_K8V4=1`** (survey #1) — WMMA prompt attention
+  for the **k8v4** KV format (the format this session actually runs;
+  Part B's `STRATA_HIP_WMMA` is the other prompt-attention path — do not
+  confuse them). Never before run on an AMD card. Gate: KL/ids — NOT
+  bitwise (rounding changes). Survey estimate: prompt +5–20%.
+- **C2 Prompt-GEMM A/B** (survey #2) — two arms, each vs the current
+  tuned hipBLASLt table baseline: (a) `STRATA_PF_GEMM=1` +
+  `STRATA_PF_PAD=1` together, (b) `STRATA_WMMA_GEMM=1`. The audit calls
+  PF_GEMM "the biggest prompt-GEMM A/B"; it is only meaningful now that
+  the gfx1101 hipBLASLt table exists. Gate: KL/ids (GEMM k-order
+  differs). Survey estimate: prompt +0–30% — ~0 is a plausible honest
+  result if the tuned table already wins; record it either way.
+- **C3 `STRATA_GDN_CHUNKED=1`** (survey #3) — chunked GDN prompt path.
+  **KL caution:** engine docs put this path's KL at 0.004–0.007, i.e. at
+  or above the usual 0.004 floor. Gate: measure KL explicitly; adopt
+  only if KL ≤ 0.004 on the session's KL set, otherwise record as
+  quality-rejected regardless of speed. Survey estimate: prompt
+  +1.5–2% (gfx1151 measurement).
+- **C4 `STRATA_QSA_ROWS=1`** (survey #4) — rows form of the QSA scorer
+  for ≤4-query decode batches; source states "exactly the same bits".
+  Gate: token ids identical (bitwise class). Survey estimate: decode
+  +0–2%.
+- **C5 `STRATA_PREFILL_CPU_SHARE=auto`** (survey #11) — CPU lane
+  computes non-resident experts during prefill. Gate: KL/ids (output
+  changes in last bits). Survey estimate: prompt +5–20% on weak
+  evidence (a different 2-GPU configuration) — treat a null result as
+  expected, not as a failure of the session.
+- **C6 Crossover sweeps** (survey #12) — three independent arms, each
+  ±0–3% class: `STRATA_PF_OCC_W=3` (prompt occupancy),
+  `STRATA_TOPK_REG_MIN_BLOCKS=4096`, `STRATA_MTP_HIP_PRIO=1`
+  (scheduling only). Gates: ids for all three; the first two are
+  bitwise per source, the third is scheduling-only.
+- **C7 `STRATA_GU_SWIGLU=1`** (survey #13) — gate/up+SwiGLU fusion in
+  `iq_kernels.cu`, bitwise per source comment. **Stage-5 overlap
+  caution:** Step 5's `STRATA_GPU_POST_FUSE` fuses SwiGLU+q8_1 at a
+  different call site; whether the two overlap on Sync-M's actual path
+  is unconfirmed. Run C7 with `STRATA_GPU_POST_FUSE` UNSET (baseline
+  config) so the arm measures GU_SWIGLU alone; if Step 5 adopted
+  POST_FUSE, also record whether the GU_SWIGLU arm was run against the
+  old or new defaults table. Gate: ids identical. Survey estimate:
+  decode +0–2%.
+- **C8 `STRATA_GR_V3=1`** (survey #14) — **low plausibility** (measured
+  mixed/negative on sm_86; included for completeness so the audit list
+  is closed). Gate: ids (summation order differs). Survey estimate:
+  −3%…+1%, likely ~0. Run it last; if the session runs out of budget,
+  this is the one item that may be recorded as "not run — lowest
+  priority" without failing the session.
+
+Reference for C1–C8: audit rows C4 / A11+E13 / C6 / C8 / E11 / D14+E6+E4
+/ A6 / A7 in `docs/research/rdna3-support-gap-audit.md`.
+
 ## Completion report
 
 End with a summary in the app repo's `SUMMARY.md`: per candidate —
