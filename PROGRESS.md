@@ -276,3 +276,7 @@ Results (one variable at a time):
   - `PGO_r1` / `PGO_r2`: **43.14 / 42.87 tok/s** (median **43.01 tok/s**, **-4.9%** vs non-PGO `BASE_8SW` 45.20–45.28 tok/s).
   - `PGO_HOST_LAST` (`STRATA_HOST_CORE=last`): **41.84 tok/s**; `PGO_HOST_SIBLING` (`STRATA_HOST_CORE=sibling`): **42.99 tok/s**.
   - Verdict: **Not adopted** -> reverted `CMakeLists.txt` and restored non-PGO optimal `strata.exe`.
+- **Challenging template defaults & speculative decoding A/B (Sync-M, 64K, `k8v4`, R7, 8-switch baseline `45.20–45.28 tok/s`)**:
+  - `STRATA_WDDM_BUDGET=0`: slots expanded to `7498 (9.86 GiB)`, but triggered WDDM system-RAM paging -> collapsed to **7.23 tok/s** (proves WDDM budget is mandatory on Windows 11).
+  - `STRATA_QL_PERSIST_READERS=0` (**42.99**), `STRATA_QL_POOL_ONEPHASE=0` (**41.38**), `STRATA_QL_ASYNC_COMMIT=0` (**42.41**), `STRATA_DMA_BATCH=4` (**43.66**) -> all slower than template defaults.
+  - Speculative decoding: `--spec-min-p 0.35 --mtp-max-t 4` (**42.02**), `--spec-min-p 0.35 --mtp-max-t 6` (**41.93**), `--spec-min-p 0.65 --mtp-max-t 4` (**42.13**) -> template default (`0.5 / T4`) is already the sweet spot.
