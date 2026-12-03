@@ -280,3 +280,6 @@ Results (one variable at a time):
   - `STRATA_WDDM_BUDGET=0`: slots expanded to `7498 (9.86 GiB)`, but triggered WDDM system-RAM paging -> collapsed to **7.23 tok/s** (proves WDDM budget is mandatory on Windows 11).
   - `STRATA_QL_PERSIST_READERS=0` (**42.99**), `STRATA_QL_POOL_ONEPHASE=0` (**41.38**), `STRATA_QL_ASYNC_COMMIT=0` (**42.41**), `STRATA_DMA_BATCH=4` (**43.66**) -> all slower than template defaults.
   - Speculative decoding: `--spec-min-p 0.35 --mtp-max-t 4` (**42.02**), `--spec-min-p 0.35 --mtp-max-t 6` (**41.93**), `--spec-min-p 0.65 --mtp-max-t 4` (**42.13**) -> template default (`0.5 / T4`) is already the sweet spot.
+- **Redundant-read fusion A/B (`verify.cpp` gfx12-defaulted fusions on gfx1101)**:
+  - **`STRATA_FUSE_HITS=1`** (folds `moe_hit_add` into `combine`, eliminating redundant MoE output read/write): **45.58 tok/s** (`JP_explain` 44.67 / `EN_code` 47.43 / `JP_math` 44.31, zero VRAM cost) -> **ADOPTED** into `gfx1101` defaults (now **9 exact switches**, `d1c309c7f`, `arch_defaults_test: OK`).
+  - `STRATA_QFUSE_HC=1` (**42.89**), `STRATA_FUSE_WAIT=1` (**41.77**), `STRATA_FUSE_CONVAB=1` (**43.41**), `ALL3` (**42.67**) -> slower on gfx1101, not adopted.
