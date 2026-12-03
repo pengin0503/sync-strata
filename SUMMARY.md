@@ -92,3 +92,7 @@ Models dir: `K:\sync-strata\model`.
   - `STRATA_HIP_ARENA=noncoherent`: **PASS** (warmup **53.0 tok/s**, JP 42.4 / EN 36.2).
   - `STRATA_HIP_ARENA=register`: **PASS** (warmup **56.8 tok/s**, +7.2% vs `coherent`, JP 34.0 / EN 43.6).
   - `--preset speed` (R4): **PASS** (warmup **60.5 tok/s**, +14.2% vs R7, JP 43.1 / EN 46.7).
+- **Engine native build (`STRATA_PORTABLE=OFF`, `-march=native` on Ryzen 7 9700X + `gfx1101`-only)**:
+  - Portable baseline (`STRATA_PORTABLE=ON`): Sync-M 3-prompt overall **51.7 tok/s** (warmup 54.6 tok/s).
+  - Zen 5 native (`STRATA_PORTABLE=OFF`): Sync-M 3-prompt overall **55.0 tok/s** (**+6.4%**, warmup 54.9 tok/s, `EN_code` 49.5 -> 58.6 tok/s).
+- **`STRATA_HIP_ARENA` 3-prompt A/B (Sync-M)**: `coherent` **53.5 tok/s** vs `register` **51.4 tok/s** -> `coherent` remains the optimal default.

@@ -146,3 +146,10 @@ Results (one variable at a time):
   - `14.0 GiB` pin cap fails (`pinned-memory-exhausted`), confirming that the `43%` (`13.42 GiB`) cap is right in the safe sweet spot.
   - `STRATA_HIP_ARENA=register` improved Sync-M warmup speed from `53.0` to `56.8 tok/s` (+7.2%) with sane outputs.
   - `--preset speed` (R4) reached `60.5 tok/s` warmup (`43.1` JP / `46.7` EN) on Sync-M.
+
+## Optimization 2 — Engine submodule repoint & Zen 5 native (`STRATA_PORTABLE=OFF`) A/B on Sync-M
+- Repointed `engine` submodule to `https://github.com/pengin0503/Strata.git` (`sync-engine-gfx1101`, `824dc0a7`), committed in `303c856`.
+- Built `gfx1101`-only `strata.exe` with ROCm `10.2.0a20260930` (`K:\Strata\.rocm-win`):
+  - **Portable baseline** (`STRATA_PORTABLE=ON`, AVX2): Sync-M (64K, `q4_0`, R7) warmup **54.6 tok/s**, 3-prompt overall **51.7 tok/s** (`JP_explain` 56.3, `EN_code` 49.5, `JP_math` 47.4).
+  - **Zen 5 native** (`STRATA_PORTABLE=OFF`, `-march=native` / AVX-512): Sync-M (64K, `q4_0`, R7) warmup **54.9 tok/s**, 3-prompt overall **55.0 tok/s** (**+3.3 tok/s, +6.4%**; `JP_explain` 55.9, `EN_code` 58.6, `JP_math` 48.4).
+- Also verified `STRATA_HIP_ARENA` 3-prompt A/B on Sync-M: `coherent` **53.5 tok/s** vs `register` **51.4 tok/s** -> kept `coherent` as default.
