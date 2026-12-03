@@ -27,6 +27,13 @@
 - engine 側で `git fetch origin sync-opt/mmvf-rows-gfx1101` してチェックアウトする（先端は `9c0b7570` 以降。後から 9 スイッチ版のコミットが追加されていたら、それを使ってよい。その場合は `docs/research/sync-pc-ab-protocol2.md` があればそちらに従う）
 - 既存のビルドツリーでビルドする（Zen 5 ネイティブ、`STRATA_PORTABLE=OFF`）
 
+ビルド時間の注意（差分は `arch_defaults.cpp` とテストの 2 ファイルだけなので、本来は差分ビルドで数分の規模）:
+
+- **再構成（cmake の再実行）や設定変更をしない**。前回のネイティブビルドと同じツリー・同じフラグのまま使う。設定が変わるとほぼ全量ビルドに戻る
+- **ターゲットを絞る**: 全体（all）ではなく、必要なものだけビルドする（エンジン本体 + `arch_defaults_test` + `mmvf_rows_parity` + `qsa_slots_parity`）。並列は全コア使う（`--parallel`）
+- ブランチの往復を繰り返さない（ヘッダーに触れるたび再ビルドが広がる）。このセッションでは PR ブランチに切り替えたらそのまま通す
+- もし全量ビルドが必要な状態になっていたら、その旨と所要時間を `PROGRESS.md` に記録してから進める（黙って待ち続けない）
+
 ## Step 3 — パリティ / 単体テスト
 
 - `ctest -R mmvf_rows_parity` → `0 mismatches` が必須
