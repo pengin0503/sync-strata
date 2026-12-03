@@ -272,3 +272,7 @@ Results (one variable at a time):
 - **CPU compiler flag experiment (`strata_kernels_cpu` + `-march=native -mtune=native -mprefer-vector-width=512`)**:
   - Measured **43.68 / 42.60 tok/s** (median **43.14 tok/s**, **-4.6%** vs `BASE_8SW` 45.20–45.28 tok/s).
   - Hand-written AVX-512 kernels in `expert.cpp` were already optimal; forcing `-mprefer-vector-width=512` across `strata_kernels_cpu` regressed performance -> **reverted** `CMakeLists.txt` and restored optimal `strata.exe`.
+- **Host C++ PGO (`strata_kernels_cpu` + `strata_engine`, 2236 funcs / 84.9M counts) & `STRATA_HOST_CORE` A/B**:
+  - `PGO_r1` / `PGO_r2`: **43.14 / 42.87 tok/s** (median **43.01 tok/s**, **-4.9%** vs non-PGO `BASE_8SW` 45.20–45.28 tok/s).
+  - `PGO_HOST_LAST` (`STRATA_HOST_CORE=last`): **41.84 tok/s**; `PGO_HOST_SIBLING` (`STRATA_HOST_CORE=sibling`): **42.99 tok/s**.
+  - Verdict: **Not adopted** -> reverted `CMakeLists.txt` and restored non-PGO optimal `strata.exe`.
