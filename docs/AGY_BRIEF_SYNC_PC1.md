@@ -6,7 +6,7 @@
 先に読むもの:
 - `PROGRESS.md` / `SUMMARY.md`（この PC の実測記録）
 - `docs/research/sync-decode-analysis.md`（decode 分析と候補の根拠）
-- `docs/research/sync-pc-ab-protocol.md`（A/B 手順の正本。この brief の Step 4 はそれに従う）
+- `docs/research/sync-pc-ab-protocol2.md`（9 スイッチ版 A/B 手順の正本。この brief の Step 4 はそれに従う。4 スイッチ版は `sync-pc-ab-protocol.md`）
 
 ## 絶対ルール
 
@@ -24,7 +24,7 @@
 ## Step 2 — エンジン PR #1 の取得とビルド
 
 - PR: https://github.com/pengin0503/Strata/pull/1（ブランチ `sync-opt/mmvf-rows-gfx1101` → `sync-engine-gfx1101`）
-- engine 側で `git fetch origin sync-opt/mmvf-rows-gfx1101` してチェックアウトする（先端は `9c0b7570` 以降。後から 9 スイッチ版のコミットが追加されていたら、それを使ってよい。その場合は `docs/research/sync-pc-ab-protocol2.md` があればそちらに従う）
+- engine 側で `git fetch origin sync-opt/mmvf-rows-gfx1101` してチェックアウトする（先端は 9 スイッチ版の `5ca50d94` 以降のはず）
 - 既存のビルドツリーでビルドする（Zen 5 ネイティブ、`STRATA_PORTABLE=OFF`）
 
 ビルド時間の注意（差分は `arch_defaults.cpp` とテストの 2 ファイルだけなので、本来は差分ビルドで数分の規模）:
@@ -38,15 +38,16 @@
 
 - `ctest -R mmvf_rows_parity` → `0 mismatches` が必須
 - `arch_defaults_test` → `arch_defaults_test: OK`
-- `qsa_slots_parity`（LANECELL 用）がビルドされていれば実行する
-- `STRATA_DEFAULTS=027` を付けた起動で、開始行に `strata: gfx1101 (RDNA3): 4 exact speed switches on by default` が出ること
+- `tq_mix_parity --r1q2 --bih3 --kmix`（QL_TQMIX_SMEM 用）があれば実行する
+- 注意: `qsa_slots_parity_lanecell` / `qsa_merge_daily_parity` は CUDA 専用ビルドで、HIP のこの PC では作られない。LANECELL / MERGE_V2 の証明は A/B のトークン ID 一致が担う
+- `STRATA_DEFAULTS=027` を付けた起動で、開始行に `strata: gfx1101 (RDNA3): 9 exact speed switches on by default` が出ること
 
-## Step 4 — Sync-M A/B（`docs/research/sync-pc-ab-protocol.md` の通り）
+## Step 4 — Sync-M A/B（`docs/research/sync-pc-ab-protocol2.md` の通り）
 
 - 条件固定: Sync-M、64K、KV q4_0、R7、固定 3 プロンプト（JP_explain / EN_code / JP_math）、temperature 0
 - **全アーム共通**: `--env STRATA_DEFAULTS=027 --env STRATA_PLE_AUTO_RAM=0`（テンプレートが `STRATA_DEFAULTS=026` を送るため、027 を付けないと gfx1101 の既定テーブル自体が空になり、スイッチが効かない）
-- アーム: 全 ON（既定）/ `STRATA_MMVF_ROWS=0` / `STRATA_ATTN_LANECELL=0` / `STRATA_QL_TQMIX_SMEM=0` / `STRATA_TSUM=0` / 全 OFF（`STRATA_GFX11_DEFAULTS=0`）
-- **greedy のトークン ID が全アームで完全一致すること**。一致しないスイッチは不採用として記録する
+- アーム: A0 全 ON（既定）/ A1〜A9 各スイッチを 1 つずつ OFF / A10 全 OFF（`STRATA_GFX11_DEFAULTS=0`）。詳細はプロトコル2
+- **greedy のトークン ID が全アームで完全一致すること**。一致しないスイッチは不採用として記録する。特に `STRATA_HEAD_MIX_MULTI` は HIP で既定化された前例がない最高リスク枠なので、そのアーム（A9）を最優先で見る
 - 記録: warmup、各プロンプトと総合の tok/s、`STRATA_VERIFY_PROFILE=1` の内訳行、`STRATA_QL_LAG=1` の `post`、空き VRAM / slots
 
 ## Step 5 — ゲート判定とマージ
