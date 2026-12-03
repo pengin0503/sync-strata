@@ -127,3 +127,22 @@ Results (one variable at a time):
 - Smoke tests (`temperature=0.0`, `max_tokens=512`):
   - JP (`日本の首都はどこですか？一言で答えてください。`): `東京` (`71 tok / 1.76s = 40.5 tok/s`) — PASS
   - EN (`What is 17 * 23? Answer with just the number and a one-sentence explanation.`): `391 — 17 × 23 equals 391.` (`144 tok / 3.76s = 38.3 tok/s`) — PASS
+
+## Optimization 1 — Windows HIP automatic partial-pin cap (`sync_launch.py`) + Sync-M A/B tuning
+- Change in `app/launcher/sync_launch.py`: on Windows + AMD HIP, automatically cap `STRATA_PARTIAL_PIN_GIB` to `43%` of visible RAM (`13.42 GiB` on 31.19 GiB) with `STRATA_PARTIAL_PIN=1` whenever the computed pin size exceeds the cap, leaving ~1 GiB headroom below the 14.50 GiB OS/HIP pinned ceiling for verify staging.
+- Verification & Sync-M A/B benchmark (`temperature=0.0`, `max_tokens=256`, 64K context):
+
+| Case | Status | Retries | Warmup tok/s | SSD wait | JP tok/s | EN tok/s | Sane |
+|---|---|---:|---:|---:|---:|---:|---|
+| `sync-s_auto` (no manual env, k8v4) | PASS | 0 | 55.3 | 0.065 ms | 34.9 | 43.0 | Yes |
+| `sync-m_auto_R7_baseline` (no manual env, q4_0) | PASS | 0 | 53.0 | 0.074 ms | 38.3 | 37.3 | Yes |
+| `sync-m_pin14.0` (`STRATA_PARTIAL_PIN_GIB=14.0`) | FAIL (`rc=5`) | 3 | — | — | — | — | No |
+| `sync-m_arena_noncoherent` | PASS | 0 | 53.0 | 0.055 ms | 42.4 | 36.2 | Yes |
+| `sync-m_arena_register` | PASS | 0 | **56.8** | **0.048 ms** | 34.0 | **43.6** | Yes |
+| `sync-m_R4_speed` (`--preset speed`, R4) | PASS | 0 | **60.5** | 0.070 ms | **43.1** | **46.7** | Yes |
+
+- Key takeaways:
+  - Both Sync-S and Sync-M now start cleanly on the first try (`retries=0`, 0% SSD spill) with zero manual `--env` flags.
+  - `14.0 GiB` pin cap fails (`pinned-memory-exhausted`), confirming that the `43%` (`13.42 GiB`) cap is right in the safe sweet spot.
+  - `STRATA_HIP_ARENA=register` improved Sync-M warmup speed from `53.0` to `56.8 tok/s` (+7.2%) with sane outputs.
+  - `--preset speed` (R4) reached `60.5 tok/s` warmup (`43.1` JP / `46.7` EN) on Sync-M.

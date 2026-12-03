@@ -484,6 +484,24 @@ def make_config(pick, engine, extra_env, context=None):
             # この 3 つで Sync-XS が動いた（相手の実機）．どれも --env で上書きできる
             env.setdefault("AMD_SERIALIZE_KERNEL", "0")
             env.setdefault("STRATA_HIP_VMM", "0")
+            # Windows + AMD HIP: OS/driver page-locked memory caps below half of physical RAM
+            # (measured 14.50 GiB on 32 GB Windows 11 + RX 7800 XT; verify staging fails with
+            # pinned-memory-exhausted if pin bisect consumes the entire limit). Cap partial pin
+            # to ~43% of total RAM (leaving ~1 GiB headroom for verify staging) when budget exceeds it.
+            try:
+                import sync_env as _SE_PIN
+                _ram_tot = float((_SE_PIN.check().get("facts") or {}).get("ram_gib") or 0)
+            except Exception:
+                _ram_tot = 0.0
+            if _ram_tot > 0:
+                _hip_pin_cap = round(max(1.0, _ram_tot * 0.43), 2)
+                try:
+                    _cur_pin = float(env.get("STRATA_PARTIAL_PIN_GIB") or 0)
+                except ValueError:
+                    _cur_pin = 0.0
+                if _cur_pin > _hip_pin_cap:
+                    env["STRATA_PARTIAL_PIN"] = "1"
+                    env["STRATA_PARTIAL_PIN_GIB"] = f"{_hip_pin_cap:.2f}".rstrip("0").rstrip(".")
             # （STRATA_QL_DMA_GPUFLAG=0 は下で NVIDIA と一緒に．ひな形が "1" を持つので setdefault では効かなかった）
         else:
             env.setdefault("AMD_SERIALIZE_KERNEL", "2")

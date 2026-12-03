@@ -78,3 +78,17 @@ Models dir: `K:\sync-strata\model`.
 
 - **Step 5 — `--pcie-frac 0.7`**: Not tested directly (`sync.py` has no `--pcie-frac` CLI flag; `STRATA_QL_PCIE_AUTO=1` is active by default and dynamically tuned the share `0.398 -> 0.609 -> 0.566` on Sync-S).
 - **Engine submodule repoint** (`pengin0503/Strata`, branch `sync-engine-gfx1101`): Out of scope for this brief per `AGY_BRIEF.md`.
+
+---
+
+## 4. Applied Optimization & Sync-M A/B Results
+
+- **Launcher fix (`app/launcher/sync_launch.py`)**: Added automatic Windows + AMD HIP partial-pin cap (`43%` of visible RAM = `13.42 GiB` on this PC, `STRATA_PARTIAL_PIN=1`).
+- **Verified auto-launch (0 retries, 0% SSD spill, no manual `--env`)**:
+  - `Sync-S` (64K, `k8v4`, R7): warmup **55.3 tok/s**, SSD wait **0.065 ms** (was 50.0 tok/s / 3.624 ms after 3 failures).
+  - `Sync-M` (64K, `q4_0`, R7): warmup **53.0 tok/s**, SSD wait **0.074 ms** (was impossible with shipped settings).
+- **Sync-M A/B tuning**:
+  - `STRATA_PARTIAL_PIN_GIB=14.0`: **FAIL** (`rc=5`, 3 retries) — confirms ~1 GiB headroom below 14.50 GiB is required.
+  - `STRATA_HIP_ARENA=noncoherent`: **PASS** (warmup **53.0 tok/s**, JP 42.4 / EN 36.2).
+  - `STRATA_HIP_ARENA=register`: **PASS** (warmup **56.8 tok/s**, +7.2% vs `coherent`, JP 34.0 / EN 43.6).
+  - `--preset speed` (R4): **PASS** (warmup **60.5 tok/s**, +14.2% vs R7, JP 43.1 / EN 46.7).
