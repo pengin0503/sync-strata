@@ -6,6 +6,8 @@
 対象リポジトリ: アプリ `pengin0503/sync-strata`（PC: `K:\sync-strata`、branch `rx7800xt-opt`）、
 エンジン `pengin0503/Strata` branch `sync-engine-gfx1101`。
 着手タイミング: Inkling 側の最終計測が終わってから（pen 指示 2026-12-04）。
+作業範囲の追加（pen 指示 2026-12-04）: Inkling 最適化の棚卸しと Qwen4 への
+転用判定も本ブリーフの Step 0 として agy が行う（Muse は判定結果の検証のみ）。
 
 Budget: max 2 fix rounds per step, max 240 minutes for this run. When the budget is
 exhausted, stop, bring `PROGRESS.md` and `SUMMARY.md` up to date, and end with
@@ -29,6 +31,27 @@ exhausted, stop, bring `PROGRESS.md` and `SUMMARY.md` up to date, and end with
   DL（BF16 113.68 GB / FP8 60.2 GB）が不要になった。pen の PC は 60 GB を確保できず
   当初案は保留になっていたため、本ブリーフは PR 取り込み方式に切り替える。
   注意: PR の実測は V100（CUDA）のみで、HIP / gfx1101 は未検証。これが本作業の主リスク。
+
+## Step 0. Inkling 最適化の棚卸しと Qwen4 転用判定（移植に先行）
+背景: Inkling 2 Mini は実用投入前に Qwen4 が出たため、pen の方針は「Inkling の
+最適化資産のうち Qwen4 に使える部分を移植する」に切り替わった（2026-12-04）。
+この棚卸しが Step 1 以降の優先順位を決める。
+- 入力: PC の Inkling 側リポジトリ `K:\Strata`（branch `ink-opt/all`）の計測記録。
+  主な対象: `docs/research/kvq-ab-results.md`、two-tier KV の stage 結果
+  （kvq-stage3-results / kvq-stage4-results）、Program A のスイッチ群
+  （`STRATA_INK_KSPLITS16`、`STRATA_INK_FDOT2`、`STRATA_INK_TYPE_FAST2`）、
+  MayaInk loadbatch（`mayaink-port/m-a-loadbatch`）、gfx1101 共通の調整
+  （hipBLASLt テーブル、wave32 リチューン等）。
+- 各項目について、実測値（あれば）を根拠に **transfer（そのまま）/ adapt（適合が必要）/
+  dead（Qwen4 では不要）** を判定する。判定の観点: Qwen4 は GDN 主体＋疎な注意で
+  KV 構造が違う、投機はネイティブ MTP が正道（DFlash2 系は dead）、量子化パックの
+  詰めはモデル固有（dead）、カーネル調整と RAM ストリーミング手法は形状非依存の
+  部分が transfer 候補。
+- 成果物: `docs/research/qwen4-transfer-map.md`（sync-strata リポジトリ内）に
+  項目ごとの表（項目 / Inkling での実測効果 / 判定 / Qwen4 での適用先ステップ）を書く。
+  実測が無い項目は「未計測」と明記し、推測で transfer にしない。
+- Step 1 以降はこのマップを入力として進める（transfer 項目は取り込み時に優先適用、
+  adapt 項目は必要になった時点で個別に扱う）。
 
 ## 1. PR #7774 の取り込み（エンジン側）
 - 新ブランチ `sync-opt/qwen4-35b` を `sync-engine-gfx1101` から切る。
