@@ -1,5 +1,10 @@
 # AGY BRIEF — Qwen4-35B-A3B を Sync 軽量化環境へ移植する
 
+> **SUPERSEDED (2026-12-04, pen の方針変更)**: Qwen4 移植は Sync 側ではなく
+> Strata 側で行うことになった。本ブリーフは実行しないこと。現行ブリーフは
+> `pengin0503/Strata` の branch `ink-opt/qwen4-35b` にある
+> `docs/AGY_BRIEF_QWEN4_PORT.md`。本書は経緯の記録としてのみ残す。
+
 作成: 2026-12-04（Muse）。改訂: 2026-12-04 — 取り込み方式を「公式 safetensors から
 パック作成」から「upstream PR #7774 の取り込み + GGUF 分割」に変更（理由は §0）。
 前提資料: 同フォルダ `REPORT.md` / `PLAYBOOK.md`。
