@@ -1,8 +1,11 @@
 # AGY BRIEF — Qwen4-35B-A3B を Sync 軽量化環境へ移植する
 
-作成: 2026-12-04（Muse）。前提資料: 同フォルダ `REPORT.md` / `PLAYBOOK.md`。
+作成: 2026-12-04（Muse）。改訂: 2026-12-04 — 取り込み方式を「公式 safetensors から
+パック作成」から「upstream PR #7774 の取り込み + GGUF 分割」に変更（理由は §0）。
+前提資料: 同フォルダ `REPORT.md` / `PLAYBOOK.md`。
 対象リポジトリ: アプリ `pengin0503/sync-strata`（PC: `K:\sync-strata`、branch `rx7800xt-opt`）、
 エンジン `pengin0503/Strata` branch `sync-engine-gfx1101`。
+着手タイミング: Inkling 側の最終計測が終わってから（pen 指示 2026-12-04）。
 
 Budget: max 2 fix rounds per step, max 240 minutes for this run. When the budget is
 exhausted, stop, bring `PROGRESS.md` and `SUMMARY.md` up to date, and end with
@@ -20,24 +23,35 @@ exhausted, stop, bring `PROGRESS.md` and `SUMMARY.md` up to date, and end with
   文脈 1,048,576 / hc_count 4 / n-gram 10,000,000 (layer 2) / MTP 1層 / BF16 113.68 GB。
   **机上想定との差分は Vision Encoder の追加のみ**（`Qwen4MoeForConditionalGeneration`）。
   初期移植では Vision は明示的に無効化し、テキストのみを対象とする。
+- **方式変更の理由**: upstream（Niko1221/Strata）に PR #7774「qwen4exp: Qwen4-35B-A3B
+  (q4_lite) support」（saatvik-viniak、2026-12-04、Open）が投稿された。公開 GGUF を
+  再量子化せずバイト列のままエンジン配置に切り分ける方式で、公式 safetensors の
+  DL（BF16 113.68 GB / FP8 60.2 GB）が不要になった。pen の PC は 60 GB を確保できず
+  当初案は保留になっていたため、本ブリーフは PR 取り込み方式に切り替える。
+  注意: PR の実測は V100（CUDA）のみで、HIP / gfx1101 は未検証。これが本作業の主リスク。
 
-## 1. 形状プラミング（エンジン側）
+## 1. PR #7774 の取り込み（エンジン側）
 - 新ブランチ `sync-opt/qwen4-35b` を `sync-engine-gfx1101` から切る。
-- 35B-A3B の形状を **既定OFFの形状スイッチ** として追加する。Flash-Next の既存動作は
-  bit 一致を維持すること（スイッチOFF時に既存パスと同一になることを差分で示す）。
-- 形状パラメータ: 層パターン (GDN3+QSA1)×10、256 experts / top-8、hidden 2048、
-  語彙 248,320、n-gram テーブル (10M rows, layer 2)、QSA indexer 予算 2,048、MTP 1層。
-- GDN / QSA / GR / PLE のカーネル新規開発はしない（Flash-Next 用の既存実装を使う）。
-  形状が合わず既存カーネルで処理できない箇所が出たら、その箇所だけを記録して停止する。
+- upstream PR #7774（Niko1221/Strata）の差分を取り込む。含まれるもの: q4_lite の
+  形状宣言（in-file MTP の扱い）、`geometry_from_gguf` の nextn_predict_layers 読み取り、
+  `qsa_pattn` の G 導出、`iq_pack` の結合テンソル分割（`qwen4_split_gguf.py`）、
+  `tokenizer.ggml.pre 'qwen4'` の認識、`docs/QWEN4_35B.md`。
+- Flash-Next の既存動作は bit 一致を維持すること（PR 自身の主張: Flash-Next ファイルは
+  nextn キーを持たず n_mtp_layers=0 のまま。取り込み後に既存の検証で確認する）。
+- HIP / gfx1101 でビルドが通らない箇所が出たら、最小限の適合修正に留める。
+  同じエラーで2回失敗したら、その箇所を記録して停止する（カーネル新規開発はしない）。
+- 形状の正しさは PR 側の宣言を正とする: 40層 (GDN 30 + QSA 10) / hidden 2048 /
+  256 experts top-8 / 語彙 248,320 / n-gram テーブル (layer 2) / MTP は trunk 外。
 
-## 2. パック作成
-- 変換元は公式 `Qwen/Qwen4-35B-A3B` の safetensors（BF16 113.68 GB。ディスクが
-  厳しければ公式 FP8 60.2 GB を変換元としてよい。その場合は SUMMARY に明記）。
-  unsloth GGUF は変換元にしない（llama.cpp 参照専用）。
-- 量子化の初期値（方式 iii ハイブリッド）: トランク IQ3〜Q4 級 / routed experts IQ3 /
-  n-gram テーブル 4bit級以上で RAM 常駐（過激な量子化をしない）。
-- 配置: hot experts VRAM 常駐 + 残り RAM ストリーミング、トランク VRAM、テーブル RAM。
-  文脈の初期値は 32K（スイープは Step 4）。
+## 2. パック作成（GGUF 分割、再量子化なし）
+- 変換元は PC に既にある unsloth GGUF `K:\Qwen4-35B-A3B\UD-IQ3_S\`（00001+00002）。
+  PR は Q4_K_M で開発されているため、まず IQ3_S で `qwen4_split_gguf.py` を試す。
+  分割またはロードが量子化形式を理由に失敗した場合のみ、UD-Q4_K_M（約35 GB）を
+  追加 DL して切り替える（その場合は SUMMARY に明記）。
+- 分割は量子化バイト列を保持する（dequantize しない）。PLE テーブルは PR の方式通り
+  元 shard 2 から `--ple-gguf` で読む。MTP ブロック（blk.40）は trunk から除外する。
+- 配置: 既存 Sync の流儀（hot experts VRAM + 残り RAM ストリーミング、トランク VRAM、
+  テーブル RAM）。文脈の初期値は 32K（スイープは Step 4）。
 
 ## 3. 検証ゲート（I7 手順、合格するまで Step 4 に進まない）
 - llama.cpp 参照（RESULTS.md のサンプルと同一プロンプト）との照合: greedy で
