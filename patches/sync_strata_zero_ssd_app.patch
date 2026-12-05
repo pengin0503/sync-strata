@@ -1,0 +1,73 @@
+diff --git a/app/chat/public/view-chat.js b/app/chat/public/view-chat.js
+index 4e9f4af..21bcff4 100644
+--- a/app/chat/public/view-chat.js
++++ b/app/chat/public/view-chat.js
+@@ -497,7 +497,13 @@ function ChatView(go, sessionId, subInfo) {
+       if (live.think.open) {   // 11/10: 欄の一番下まで送ってあれば，届いた分に付いて下へ送り続ける（上に戻して読んでいる間は動かさない）
+         const rb = live.rbody;
+         const atEnd = rb.scrollTop + rb.clientHeight >= rb.scrollHeight - 16;
+-        rb.textContent = live.rtext;
++        const prevLen = live._rlen || 0;
++        if (prevLen === 0 || live.rtext.length < prevLen || !rb.firstChild) {
++          rb.textContent = live.rtext;
++        } else if (live.rtext.length > prevLen) {
++          rb.firstChild.appendData(live.rtext.slice(prevLen));
++        }
++        live._rlen = live.rtext.length;
+         if (atEnd && !touching) rb.scrollTop = rb.scrollHeight;   // 11/16: 指が触れている間は動かさない（指と取り合わない）
+       }
+       live.md.update(live.text, full);
+diff --git a/app/chat/session-proxy.mjs b/app/chat/session-proxy.mjs
+index fafe8a5..33abe64 100644
+--- a/app/chat/session-proxy.mjs
++++ b/app/chat/session-proxy.mjs
+@@ -46,11 +46,13 @@ const PORT = Number(process.env.PROXY_PORT || 8081);
+ const UPSTREAM = new URL(process.env.STRATA_URL || "http://127.0.0.1:8080");
+ const DIR = process.env.SESSION_DIR || path.join(HERE, "sessions"); // pack copy: the launcher passes SESSION_DIR
+ const LOG = process.env.PROXY_LOG || path.join(HERE, "session-proxy.log");
+-const MIN_SAVE_TOKENS = Number(process.env.MIN_SAVE_TOKENS || 3000);
++// Zero-SSD default on rx7800xt-opt: disable automatic multi-GB SSD slot save/restore unless explicitly enabled.
++const MIN_SAVE_TOKENS = Number(process.env.MIN_SAVE_TOKENS || 1000000000);
+ const MAX_FILES = Number(process.env.MAX_FILES || 16);
+ const MAX_BYTES = Number(process.env.MAX_GIB || 24) * 2 ** 30;
+ const MAX_AGE_MS = 2 * 24 * 3600e3;
+-const ROOT_RESTORE = process.env.ROOT_RESTORE !== "0";   // 11/9: a new chat restores a file for its system prompt (prepare)
++const ROOT_RESTORE = process.env.ROOT_RESTORE === "1";   // Zero-SSD default: opt-in only
++const UPSTREAM_AGENT = new http.Agent({ keepAlive: true, maxSockets: 8, maxFreeSockets: 4 });
+ const INDEX = path.join(DIR, "index.json");
+ const WARM_HEAD = process.env.WARM_HEAD_FILE || "";   // 11/18 W11: empty = the head is not recorded
+ const MAX_HEADS = 4;
+@@ -222,6 +224,7 @@ function call(method, pathname, body, timeoutMs) {
+     const data = body == null ? null : Buffer.from(JSON.stringify(body));
+     const r = http.request({
+       host: UPSTREAM.hostname, port: UPSTREAM.port, method, path: pathname, timeout: timeoutMs,
++      agent: UPSTREAM_AGENT,
+       headers: data ? { "content-type": "application/json", "content-length": data.length } : {},
+     }, (res) => {
+       const chunks = [];
+@@ -438,7 +441,9 @@ function forward(job) {
+     const { req, res } = job;
+     const headers = { ...req.headers, host: UPSTREAM.host, "content-length": job.body.length };
+     delete headers["transfer-encoding"];
+-    const up = http.request({ host: UPSTREAM.hostname, port: UPSTREAM.port, method: "POST", path: req.url, headers }, (ur) => {
++    if (res.socket) res.socket.setNoDelay(true);
++    const up = http.request({ host: UPSTREAM.hostname, port: UPSTREAM.port, method: "POST", path: req.url, agent: UPSTREAM_AGENT, headers }, (ur) => {
++      if (ur.socket) ur.socket.setNoDelay(true);
+       if (ur.statusCode === 503 && canHold(job)) {   // 11/6: Strata starting or not loaded: hold it, send it again
+         const chunks = [];
+         ur.on("data", (c) => chunks.push(c));
+diff --git a/app/launcher/sync_launch.py b/app/launcher/sync_launch.py
+index c1d0847..4913b39 100644
+--- a/app/launcher/sync_launch.py
++++ b/app/launcher/sync_launch.py
+@@ -484,6 +484,10 @@ def make_config(pick, engine, extra_env, context=None):
+             # この 3 つで Sync-XS が動いた（相手の実機）．どれも --env で上書きできる
+             env.setdefault("AMD_SERIALIZE_KERNEL", "0")
+             env.setdefault("STRATA_HIP_VMM", "0")
++            env.setdefault("GPU_MAX_HW_QUEUES", "1")
++            env.setdefault("STRATA_SSD_KEEPALIVE", "0")
++            env.setdefault("STRATA_CKPT_POOL", "1")
++            env.setdefault("STRATA_HIPBLASLT_TABLE", "on")
+             # Windows + AMD HIP: OS/driver page-locked memory caps below half of physical RAM
+             # (measured 14.50 GiB on 32 GB Windows 11 + RX 7800 XT; verify staging fails with
+             # pinned-memory-exhausted if pin bisect consumes the entire limit). Cap partial pin
